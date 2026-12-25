@@ -11,6 +11,3 @@ dependencies:
     sdk: flutter
   dropsite_client:
     path: ../../packages/client-dart
-
-flutter:
-  uses-material-design: true

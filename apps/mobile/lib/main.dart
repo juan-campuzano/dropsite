@@ -1,21 +1,21 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 void main() {
   runApp(const DropsiteApp());
 }
 
 /// Root widget of the dropsite mobile app (placeholder).
+///
+/// Uses only the widgets library for now; the design system for the app is
+/// still to be decided.
 class DropsiteApp extends StatelessWidget {
   const DropsiteApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'dropsite',
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      home: const Scaffold(
-        body: Center(child: Text('dropsite: coming soon')),
-      ),
+    return const Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(child: Text('dropsite: coming soon')),
     );
   }
 }
