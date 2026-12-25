@@ -103,7 +103,20 @@ importers:
 
   packages/cli: {}
 
-  packages/edge: {}
+  packages/edge:
+    devDependencies:
+      '@dropsite/adapter-storage-fs':
+        specifier: workspace:*
+        version: link:../adapters/storage-fs
+      '@dropsite/server':
+        specifier: workspace:*
+        version: link:../server
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(tsx@4.23.16))
 
   packages/sdk: {}
 

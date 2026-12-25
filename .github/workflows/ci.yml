@@ -73,3 +73,31 @@ jobs:
         working-directory: apps/mobile
       - run: flutter analyze
         working-directory: apps/mobile
+
+  edge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start Caddy with the deploy/docker Caddyfile
+        run: |
+          mkdir -p "$RUNNER_TEMP/sites"
+          docker run -d --name edge --network host \
+            -e DROPSITE_LISTEN=:18080 \
+            -e DROPSITE_RESERVED_NAMES=medium \
+            -e DROPSITE_SERVER=127.0.0.1:9 \
+            -v "$PWD/deploy/docker:/etc/caddy:ro" \
+            -v "$RUNNER_TEMP/sites:/srv/sites:ro" \
+            caddy:2 sh /etc/caddy/caddy-entrypoint.sh
+      - run: pnpm --filter @dropsite/edge test
+        env:
+          EDGE_URL: http://127.0.0.1:18080
+          EDGE_SITES_DIR: ${{ runner.temp }}/sites
+          DROPSITE_REQUIRE_EDGE: "1"
+      - if: failure()
+        run: docker logs edge
