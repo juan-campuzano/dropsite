@@ -12,13 +12,13 @@ reuses the contract laid down by the previous ones instead of replacing it.
 | Milestone | Outcome                                                         | Spec                                     |
 | --------- | --------------------------------------------------------------- | ---------------------------------------- |
 | 1         | Deploy a folder to a subdomain, end to end, with Docker         | [spec/milestone-1](../spec/milestone-1/) |
-| 2         | Sign-in, private sites, and `db` + `files` + `auth` in the SDK  | Not written yet                          |
+| 2         | Sign-in, private sites, and `db` + `files` + `auth` in the SDK  | [spec/milestone-2](../spec/milestone-2/) |
 | 3         | AWS adapter running the same contract on a real wildcard domain | Not written yet                          |
 | 4         | AI proxy, realtime channels and the mobile app                  | Not written yet                          |
 
 The spec for a milestone is written and reviewed before its code starts. Specs
-for milestones 2 to 4 are intentionally left unwritten so they can absorb what
-milestone 1 teaches.
+for milestones 3 and 4 are intentionally left unwritten so they can absorb
+what the earlier milestones teach.
 
 ## Cross-cutting decisions
 
