@@ -1,23 +1,75 @@
-# Self-host with Docker (placeholder, not runnable yet).
-# Goal: `docker compose up` with a wildcard domain works in minutes.
+# The reference dropsite deployment (spec/milestone-1/docker.md).
+#   cp .env.example .env   # then set DROPSITE_UPLOAD_SECRET and POSTGRES_PASSWORD
+#   docker compose up -d
+name: dropsite
+
+x-dropsite-settings: &dropsite-settings
+  DROPSITE_API_ORIGIN: ${DROPSITE_API_ORIGIN:-http://api.localhost:8080}
+  DROPSITE_APPS_DOMAIN: ${DROPSITE_APPS_DOMAIN:-apps.localhost}
+  DROPSITE_RESERVED_NAMES: ${DROPSITE_RESERVED_NAMES:-}
+
 services:
   caddy:
     image: caddy:2
+    entrypoint: ["sh", "/etc/caddy/caddy-entrypoint.sh"]
+    environment:
+      <<: *dropsite-settings
+      DROPSITE_SERVER: server:3000
     ports:
-      - "80:80"
-      - "443:443"
+      - "${DROPSITE_HTTP_PORT:-8080}:80"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-entrypoint.sh:/etc/caddy/caddy-entrypoint.sh:ro
+      - sites:/srv/sites:ro
+      - caddy_data:/data
+    # No dependency on server: sites are served even when the API is down.
+    restart: unless-stopped
+
+  server:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/server.Dockerfile
+    image: dropsite-server:local
+    environment:
+      <<: *dropsite-settings
+      # Empty on purpose when unset: the server refuses to start and names it.
+      DROPSITE_UPLOAD_SECRET: ${DROPSITE_UPLOAD_SECRET:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      # The password travels in PGPASSWORD, so any characters work in it.
+      DATABASE_URL: postgres://dropsite@postgres:5432/dropsite
+      PGPASSWORD: ${POSTGRES_PASSWORD:-}
+      DROPSITE_MAX_SITES_PER_USER: ${DROPSITE_MAX_SITES_PER_USER:-}
+      DROPSITE_MAX_FILES_PER_DEPLOY: ${DROPSITE_MAX_FILES_PER_DEPLOY:-}
+      DROPSITE_MAX_FILE_BYTES: ${DROPSITE_MAX_FILE_BYTES:-}
+      DROPSITE_MAX_DEPLOY_BYTES: ${DROPSITE_MAX_DEPLOY_BYTES:-}
+      DROPSITE_DEPLOY_TTL_SECONDS: ${DROPSITE_DEPLOY_TTL_SECONDS:-}
+      DROPSITE_NAME_COOLDOWN_DAYS: ${DROPSITE_NAME_COOLDOWN_DAYS:-}
+      DROPSITE_RATE_CLAIMS_PER_HOUR: ${DROPSITE_RATE_CLAIMS_PER_HOUR:-}
+      DROPSITE_RATE_DEPLOYS_PER_HOUR: ${DROPSITE_RATE_DEPLOYS_PER_HOUR:-}
+      DROPSITE_RATE_REQUESTS_PER_MINUTE: ${DROPSITE_RATE_REQUESTS_PER_MINUTE:-}
+    volumes:
       - sites:/srv/sites
-  # server: the dropsite API built from packages/server (image not published yet)
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
   postgres:
     image: postgres:17
     environment:
       POSTGRES_DB: dropsite
       POSTGRES_USER: dropsite
-      POSTGRES_PASSWORD: change-me
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dropsite -d dropsite"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
 volumes:
   sites:
   pgdata:
+  caddy_data:
