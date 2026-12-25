@@ -641,3 +641,79 @@ describe("upload endpoint over the API", () => {
     ).toBe("upload_expired");
   });
 });
+
+describe("the full deploy protocol over the API with storage-fs", () => {
+  test("M1-DEPLOY-001 create, upload and finalize serve both files from disk", async () => {
+    const registry = createMemoryRegistry();
+    const config = loadConfig({ DROPSITE_UPLOAD_SECRET: SECRET });
+    await registry.createUser({
+      id: "usr_ana",
+      name: "Ana",
+      email: "ana@example.com",
+      createdAt: T0.toISOString(),
+    });
+    const token = `ds_pat_${"A".repeat(43)}`;
+    await registry.createAccessToken({
+      id: "tok_ana",
+      userId: "usr_ana",
+      tokenHash: sha(token),
+      label: null,
+      createdAt: T0.toISOString(),
+    });
+    const app = createApi({ config, registry, storage, clock: () => now });
+    const auth = {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    };
+
+    expect(
+      (
+        await app.request("/v1/sites", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({ name: "my-site" }),
+        })
+      ).status,
+    ).toBe(201);
+    const files = [
+      file("index.html", "<h1>hi</h1>"),
+      file("app.js", "console.log(1)"),
+    ];
+    const createRes = await app.request("/v1/sites/my-site/deploys", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({
+        files: files.map(({ path: p, hash, size }) => ({
+          path: p,
+          hash,
+          size,
+        })),
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      id: string;
+      uploads: Array<{
+        hash: string;
+        url: string;
+        headers: Record<string, string>;
+      }>;
+    };
+    for (const u of created.uploads) {
+      const content = files.find((f) => f.hash === u.hash)!.content;
+      const res = await app.request(new URL(u.url).pathname, {
+        method: "PUT",
+        headers: u.headers,
+        body: content,
+      });
+      expect(res.status).toBe(204);
+    }
+    const fin = await app.request(
+      `/v1/sites/my-site/deploys/${created.id}/finalize`,
+      { method: "POST", headers: auth },
+    );
+    expect(fin.status).toBe(200);
+    expect(await served("my-site", "index.html")).toBe("<h1>hi</h1>");
+    expect(await served("my-site", "app.js")).toBe("console.log(1)");
+  });
+});

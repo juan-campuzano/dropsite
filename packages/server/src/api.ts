@@ -3,6 +3,8 @@ import { bearerAuth } from "./auth.js";
 import type { Config } from "./config.js";
 import { silentLogger, type Logger } from "./logger.js";
 import type { Registry, SiteStorage } from "./ports.js";
+import { createKeyedMutex } from "./mutex.js";
+import { deployRoutes } from "./routes/deploys.js";
 import { meRoutes } from "./routes/me.js";
 import { siteRoutes } from "./routes/sites.js";
 import { uploadRoutes } from "./routes/uploads.js";
@@ -22,6 +24,7 @@ export interface ApiDependencies {
 export function createApi(deps: ApiDependencies): ApiApp {
   const clock = deps.clock ?? (() => new Date());
   const logger = deps.logger ?? silentLogger;
+  const siteMutex = createKeyedMutex();
   return createApp({
     config: deps.config,
     logger,
@@ -37,13 +40,16 @@ export function createApi(deps: ApiDependencies): ApiApp {
         clock,
       });
       meRoutes(api);
-      siteRoutes(api, {
+      const routeDeps = {
         config: deps.config,
         registry: deps.registry,
         storage: deps.storage,
         clock,
         logger,
-      });
+        siteMutex,
+      };
+      siteRoutes(api, routeDeps);
+      deployRoutes(api, routeDeps);
     },
   });
 }

@@ -20,6 +20,8 @@ import type { Config as _Config } from "../src/config.js";
 import type { Registry, SiteStorage } from "../src/ports.js";
 import {
   createMemoryRegistry,
+  createMemoryStorage,
+  type MemoryStorage,
   createRecordingStorage,
 } from "../src/testing/index.js";
 import { generateAccessToken, hashToken } from "../src/tokens.js";
@@ -41,6 +43,8 @@ export interface TestApi {
   registry: Registry;
   clock: ReturnType<typeof testClock>;
   config: _Config;
+  /** The memory storage, unless the test passed its own storage. */
+  storage: MemoryStorage;
   ana: { id: string; token: string };
   ben: { id: string; token: string };
   /** Sends a request as `as` (a token), with a JSON body when given. */
@@ -81,10 +85,11 @@ export async function testApi(
       createdAt: clock().toISOString(),
     });
   }
+  const memory = createMemoryStorage({ apiBaseUrl: config.apiBaseUrl, clock });
   const app = createApi({
     config,
     registry,
-    storage: options.storage ?? recordingStorage(),
+    storage: options.storage ?? memory,
     clock,
   });
   return {
@@ -92,6 +97,7 @@ export async function testApi(
     registry,
     clock,
     config,
+    storage: memory,
     ...users,
     call(method, path, as, body) {
       const headers: Record<string, string> = {};

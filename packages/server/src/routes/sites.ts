@@ -3,6 +3,7 @@ import { readJsonBody } from "../body.js";
 import type { Config } from "../config.js";
 import { ApiError } from "../errors.js";
 import type { Logger } from "../logger.js";
+import type { KeyedMutex } from "../mutex.js";
 import { isReservedName, isValidSiteName, siteUrl } from "../names.js";
 import type { Registry, SiteRecord, SiteStorage } from "../ports.js";
 
@@ -12,6 +13,7 @@ export interface SitesDependencies {
   storage: SiteStorage;
   clock: () => Date;
   logger: Logger;
+  siteMutex: KeyedMutex;
 }
 
 const VISIBILITIES = new Set(["private", "signed-in", "public"]);
@@ -85,7 +87,7 @@ function parseClaim(body: unknown): {
 
 /** `/sites` and `/sites/{site}` (spec/milestone-1/naming-and-ownership.md). */
 export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
-  const { config, registry, storage, clock, logger } = deps;
+  const { config, registry, storage, clock, logger, siteMutex } = deps;
 
   api.get("/sites", async (c) => {
     const sites = await registry.listSitesByOwner(c.get("user").id);
@@ -177,9 +179,14 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     );
     // The registry first: once the site is gone there, no finalize can make a
     // new version live. Then the files stop being served, before the 204.
-    if (!(await registry.deleteSite(site.name, { now, cooldownUntil })))
-      throw siteNotFound();
-    await storage.removeSite(site.name);
+    // The mutex keeps a finalize of this site from running in between.
+    const deleted = await siteMutex(site.name, async () => {
+      if (!(await registry.deleteSite(site.name, { now, cooldownUntil })))
+        return false;
+      await storage.removeSite(site.name);
+      return true;
+    });
+    if (!deleted) throw siteNotFound();
     logger.info("site_deleted", {
       site: site.name,
       requestId: c.get("requestId"),
