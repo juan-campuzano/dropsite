@@ -96,10 +96,3 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: see [SECURITY.md](SECU
 ## License
 
 [MIT](LICENSE)
-
----
-
-**En español:** dropsite es una plataforma pequeña y autoalojable para publicar
-sitios estáticos en subdominios, con un SDK que da a cada sitio base de datos,
-archivos, tiempo real, login y un proxy de IA. Está inspirada en Quick de
-Shopify. Los issues y PRs en español son bienvenidos.

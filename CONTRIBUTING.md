@@ -5,8 +5,6 @@ useful contributions right now are feedback on the API contract in
 `spec/openapi.yaml` and on the adapter interfaces in
 `packages/server/src/ports.ts`.
 
-Issues and pull requests are welcome in English or Spanish.
-
 ## Development setup
 
 Requirements:
