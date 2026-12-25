@@ -254,7 +254,6 @@ export function createStorageFsAdapter(options: StorageFsOptions): StorageFs {
         clock(),
       );
       if (!verified.ok) {
-        await body.cancel().catch(() => {});
         throw new ApiError(
           "invalid_upload_token",
           "The upload URL is not valid or has expired.",
@@ -267,7 +266,6 @@ export function createStorageFsAdapter(options: StorageFsOptions): StorageFs {
           "The deploy is no longer pending. Create a new deploy and upload again.",
         );
       if (!(await isDeployPending(site, deployId))) {
-        await body.cancel().catch(() => {});
         throw gone();
       }
 
@@ -292,7 +290,7 @@ export function createStorageFsAdapter(options: StorageFsOptions): StorageFs {
                 details: { expected: size },
               },
             );
-            await reader.cancel().catch(() => {});
+            reader.releaseLock();
             break;
           }
           digest.update(value);
