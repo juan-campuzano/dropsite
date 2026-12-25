@@ -8,6 +8,7 @@ import type { KeyedMutex } from "../mutex.js";
 import { siteUrl } from "../names.js";
 import { DEPLOY_ID_PATTERN } from "../paths.js";
 import type { DeployRecord, Registry, SiteStorage } from "../ports.js";
+import type { RateLimiter } from "../rate-limit.js";
 import { InvalidCursorError } from "../registry-errors.js";
 import { newId } from "../tokens.js";
 import { ownedSite } from "./sites.js";
@@ -19,6 +20,7 @@ export interface DeploysDependencies {
   clock: () => Date;
   logger: Logger;
   siteMutex: KeyedMutex;
+  rateLimits: RateLimiter;
 }
 
 const MAX_MISSING_LISTED = 100;
@@ -63,11 +65,14 @@ function parseLimit(raw: string | undefined): number {
 
 /** The deploy protocol (spec/milestone-1/deploy-protocol.md). */
 export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
-  const { config, registry, storage, clock, logger, siteMutex } = deps;
+  const { config, registry, storage, clock, logger, siteMutex, rateLimits } =
+    deps;
 
   api.post("/sites/:site/deploys", async (c) => {
     const user = c.get("user");
     const site = await ownedSite(registry, c.req.param("site"), user.id);
+    await rateLimits.request(c);
+    await rateLimits.deploy(c);
     const files = parseManifest(
       await readJsonBody(c, config.limits.maxRequestBodyBytes),
       config.limits,
@@ -88,15 +93,13 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
       });
       if (!result) return { created: null, live: [] };
       for (const id of result.superseded) {
-        await storage
-          .discardStaging(site.name, id)
-          .catch((error: unknown) =>
-            logger.error("discard_staging_failed", {
-              site: site.name,
-              deployId: id,
-              message: String(error),
-            }),
-          );
+        await storage.discardStaging(site.name, id).catch((error: unknown) =>
+          logger.error("discard_staging_failed", {
+            site: site.name,
+            deployId: id,
+            message: String(error),
+          }),
+        );
       }
       return { created: result, live: await storage.listLiveFiles(site.name) };
     });
@@ -140,6 +143,7 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
       c.req.param("site"),
       c.get("user").id,
     );
+    await rateLimits.request(c);
     const limit = parseLimit(c.req.query("limit"));
     const cursor = c.req.query("cursor");
     if (cursor !== undefined && (cursor.length === 0 || cursor.length > 512)) {
@@ -176,6 +180,7 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
       c.req.param("site"),
       c.get("user").id,
     );
+    await rateLimits.request(c);
     const id = c.req.param("deployId");
     const deploy = DEPLOY_ID_PATTERN.test(id)
       ? await registry.getDeploy(site.name, id)
@@ -190,6 +195,7 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
       c.req.param("site"),
       c.get("user").id,
     );
+    await rateLimits.request(c);
     const id = c.req.param("deployId");
     if (!DEPLOY_ID_PATTERN.test(id)) throw deployNotFound();
 

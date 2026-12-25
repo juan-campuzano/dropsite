@@ -4,6 +4,7 @@ import type { Config } from "../config.js";
 import { ApiError } from "../errors.js";
 import type { Logger } from "../logger.js";
 import type { KeyedMutex } from "../mutex.js";
+import type { RateLimiter } from "../rate-limit.js";
 import { isReservedName, isValidSiteName, siteUrl } from "../names.js";
 import type { Registry, SiteRecord, SiteStorage } from "../ports.js";
 
@@ -14,6 +15,7 @@ export interface SitesDependencies {
   clock: () => Date;
   logger: Logger;
   siteMutex: KeyedMutex;
+  rateLimits: RateLimiter;
 }
 
 const VISIBILITIES = new Set(["private", "signed-in", "public"]);
@@ -87,15 +89,19 @@ function parseClaim(body: unknown): {
 
 /** `/sites` and `/sites/{site}` (spec/milestone-1/naming-and-ownership.md). */
 export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
-  const { config, registry, storage, clock, logger, siteMutex } = deps;
+  const { config, registry, storage, clock, logger, siteMutex, rateLimits } =
+    deps;
 
   api.get("/sites", async (c) => {
+    await rateLimits.request(c);
     const sites = await registry.listSitesByOwner(c.get("user").id);
     return c.json({ sites: sites.map((s) => siteJson(s, config)) }, 200);
   });
 
   api.post("/sites", async (c) => {
     const user = c.get("user");
+    await rateLimits.request(c);
+    await rateLimits.claim(c);
     const { name, visibility } = parseClaim(
       await readJsonBody(c, config.limits.maxRequestBodyBytes),
     );

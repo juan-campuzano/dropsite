@@ -76,6 +76,9 @@ describe("sites API", () => {
   });
 
   test("M1-NAME-003 built-in reserved names answer 409 site_name_reserved", async () => {
+    // More than 20 claims in an hour: the criterion raises the claim rate
+    // limit so the default of 20 does not answer 429 first.
+    t = await testApi({ env: { DROPSITE_RATE_CLAIMS_PER_HOUR: "100" } });
     expect(BUILT_IN_RESERVED_NAMES.size).toBe(22);
     for (const name of BUILT_IN_RESERVED_NAMES) {
       const res = await claim(name);
@@ -129,6 +132,9 @@ describe("sites API", () => {
   });
 
   test("M1-NAME-008 the 21st site answers 403 site_limit_reached with details.max 20", async () => {
+    // More than 20 claims in an hour: the criterion raises the claim rate
+    // limit so the default of 20 does not answer 429 first.
+    t = await testApi({ env: { DROPSITE_RATE_CLAIMS_PER_HOUR: "100" } });
     for (let i = 0; i < 20; i++)
       expect((await claim(`site-${i}`)).status).toBe(201);
     const res = await claim("one-more");
@@ -248,6 +254,9 @@ describe("sites API", () => {
   });
 
   test("M1-OWN-006 deleting one of 20 sites makes room for a new one", async () => {
+    // More than 20 claims in an hour: the criterion raises the claim rate
+    // limit so the default of 20 does not answer 429 first.
+    t = await testApi({ env: { DROPSITE_RATE_CLAIMS_PER_HOUR: "100" } });
     for (let i = 0; i < 20; i++) await claim(`site-${i}`);
     expect((await claim("site-new")).status).toBe(403);
     expect(

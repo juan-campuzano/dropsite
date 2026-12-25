@@ -11,6 +11,8 @@ export interface AppEnv {
     requestId: string;
     /** The authenticated caller, set by the auth middleware. */
     user: User;
+    /** Identifies the caller's access token for rate limits: a prefix of its hash, never the token. */
+    tokenId: string;
   };
 }
 
