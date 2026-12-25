@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { deploy } from "./commands/deploy.js";
+import { init } from "./commands/init.js";
 import { login, logout } from "./commands/login.js";
 import { ls, rm } from "./commands/sites.js";
 import type { GlobalOptions } from "./context.js";
@@ -108,13 +110,16 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
       case "rm":
         if (rest.length > 1) throw usageError("rm takes one site name.");
         return await rm(io, out, global, rest[0], { yes: Boolean(values.yes) });
-      default:
-        // init and deploy arrive with issue #11.
-        throw new CliError(
-          "usage",
-          `${command} is not available yet.`,
-          EXIT.usage,
-        );
+      case "init":
+        if (rest.length > 1)
+          throw usageError("init takes at most one site name.");
+        return await init(io, out, global, rest[0], {
+          force: Boolean(values.force),
+        });
+      case "deploy":
+        if (rest.length > 1)
+          throw usageError("deploy takes at most one folder.");
+        return await deploy(io, out, global, rest[0], { site: values.site });
     }
   } catch (error) {
     return report(io, out, error);

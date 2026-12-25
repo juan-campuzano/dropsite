@@ -7,6 +7,9 @@ specified in [spec/milestone-1/cli.md](../../spec/milestone-1/cli.md).
 ```sh
 dropsite login --api-url http://api.localhost:8080/v1   # paste the token
 echo "$TOKEN" | dropsite login --with-token --api-url http://api.localhost:8080/v1
+dropsite init my-site            # claims the name, writes dropsite.json and index.html
+dropsite deploy                  # prints http://my-site.apps.localhost:8080/
+dropsite deploy ./dist --site my-site --json
 dropsite ls
 dropsite rm my-site --yes
 dropsite logout
@@ -19,7 +22,10 @@ dropsite logout
   (or `~/.config`, or `%APPDATA%` on Windows), with mode `0600`.
   `DROPSITE_API_URL` and `DROPSITE_TOKEN` override it.
 
-`init` and `deploy` arrive with issue #11.
+`deploy` skips `.git/`, `node_modules/`, `dropsite.json`, `.DS_Store`,
+`Thumbs.db`, dot-files (except `.well-known/` at the root) and symbolic
+links. It uploads only what the site doesn't already have, 8 files at a time,
+and switches the site in one step at the end.
 
 ## Development
 
