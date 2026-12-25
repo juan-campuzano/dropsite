@@ -39,8 +39,9 @@ Unless a criterion says otherwise:
 - **M1-NAME-002** When claiming each of `ab`, a 64-character name, `-abc`,
   `abc-`, `a--b`, `xn--abc`, `My-Site`, `my_site`, `my.site`, `café` and the
   empty string, then each answer is `400 invalid_site_name`.
-- **M1-NAME-003** When claiming each built-in reserved name, then each answer
-  is `409 site_name_reserved`.
+- **M1-NAME-003** Given the server runs with
+  `DROPSITE_RATE_CLAIMS_PER_HOUR=100`, when claiming each built-in reserved
+  name, then each answer is `409 site_name_reserved`.
 - **M1-NAME-004** Given the server runs with `DROPSITE_RESERVED_NAMES=medium`,
   when claiming `medium`, then the answer is `409 site_name_reserved`.
 - **M1-NAME-005** Given Ana owns `shared-name`, when Ben claims `shared-name`,
@@ -50,8 +51,10 @@ Unless a criterion says otherwise:
 - **M1-NAME-007** Given 10 concurrent claims of the same free name by Ana and
   Ben, then exactly one answer is `201` and every other answer is `200` (same
   claimant) or `409 site_name_taken` (other claimant).
-- **M1-NAME-008** Given Ana owns 20 sites, when Ana claims another free name,
-  then the answer is `403 site_limit_reached` with `details.max` = 20.
+- **M1-NAME-008** Given the server runs with
+  `DROPSITE_RATE_CLAIMS_PER_HOUR=100` and Ana owns 20 sites, when Ana claims
+  another free name, then the answer is `403 site_limit_reached` with
+  `details.max` = 20.
 - **M1-NAME-009** When claiming with `"visibility": "private"` or
   `"visibility": "signed-in"`, then the answer is
   `400 visibility_not_supported` and no site is created; with
@@ -78,8 +81,9 @@ Unless a criterion says otherwise:
 - **M1-OWN-005** Given Ana deleted `old-site` more than 30 days ago (clock
   advanced in the test, or cooldown set to 0 days), when Ben claims `old-site`,
   then the answer is `201`.
-- **M1-OWN-006** Given Ana owns 20 sites and deletes one, when Ana claims a new
-  name, then the answer is `201`.
+- **M1-OWN-006** Given the server runs with
+  `DROPSITE_RATE_CLAIMS_PER_HOUR=100`, Ana owns 20 sites and deletes one, when
+  Ana claims a new name, then the answer is `201`.
 - **M1-OWN-007** Given a site with a pending deploy, when Ana deletes the site,
   then that deploy's upload URLs answer `410 upload_expired` or
   `403 invalid_upload_token`, and no file of it is ever served.
