@@ -1,0 +1,137 @@
+import * as fs from "node:fs/promises";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
+import {
+  createApi,
+  generateAccessToken,
+  hashToken,
+  loadConfig,
+  type Registry,
+} from "@dropsite/server";
+import {
+  createMemoryRegistry,
+  createMemoryStorage,
+  type MemoryStorage,
+} from "@dropsite/server/testing";
+import type { CliIo } from "../src/io.js";
+import { run } from "../src/main.js";
+
+export const API_URL = "http://api.localhost:8080/v1";
+
+export interface World {
+  registry: Registry;
+  storage: MemoryStorage;
+  app: ReturnType<typeof createApi>;
+  ana: { id: string; token: string };
+  ben: { id: string; token: string };
+  home: string;
+  /** Requests the CLI sent, for assertions. */
+  requests: Array<{ method: string; url: string; headers: Headers }>;
+  /** Replace to inject failures; defaults to the in-memory API. */
+  fetch: typeof fetch;
+}
+
+/** An API (memory registry and storage) the CLI talks to through an injected fetch. */
+export async function world(env: Record<string, string> = {}): Promise<World> {
+  const registry = createMemoryRegistry();
+  const config = loadConfig({
+    DROPSITE_UPLOAD_SECRET: "0123456789abcdef0123456789abcdef-cli",
+    ...env,
+  });
+  const storage = createMemoryStorage({ apiBaseUrl: config.apiBaseUrl });
+  const app = createApi({ config, registry, storage });
+  const users = {
+    ana: { id: "usr_ana", token: generateAccessToken() },
+    ben: { id: "usr_ben", token: generateAccessToken() },
+  };
+  for (const [name, user] of Object.entries(users)) {
+    await registry.createUser({
+      id: user.id,
+      name: name === "ana" ? "Ana" : "Ben",
+      email: `${name}@example.com`,
+      createdAt: new Date().toISOString(),
+    });
+    await registry.createAccessToken({
+      id: `tok_${name}`,
+      userId: user.id,
+      tokenHash: hashToken(user.token),
+      label: null,
+      createdAt: new Date().toISOString(),
+    });
+  }
+  const home = await fs.mkdtemp(path.join(tmpdir(), "dropsite-cli-"));
+  const w: World = {
+    registry,
+    storage,
+    app,
+    ...users,
+    home,
+    requests: [],
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      w.requests.push({
+        method: request.method,
+        url: request.url,
+        headers: request.headers,
+      });
+      return app.fetch(request);
+    },
+  };
+  return w;
+}
+
+export interface CliResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface RunOptions {
+  env?: Record<string, string | undefined>;
+  stdin?: string;
+  tty?: boolean;
+  answers?: string[];
+  cwd?: string;
+}
+
+/** Runs the CLI in-process against `w`, with XDG_CONFIG_HOME inside `w.home`. */
+export async function cli(
+  w: World,
+  argv: string[],
+  options: RunOptions = {},
+): Promise<CliResult> {
+  let stdout = "";
+  let stderr = "";
+  const answers = [...(options.answers ?? [])];
+  const io: CliIo = {
+    stdout: (t) => (stdout += t),
+    stderr: (t) => (stderr += t),
+    stdinIsTTY: options.tty ?? false,
+    readStdin: async () => options.stdin ?? "",
+    prompt: async (question) => {
+      stderr += question;
+      return answers.shift() ?? "";
+    },
+    env: { XDG_CONFIG_HOME: path.join(w.home, "config"), ...options.env },
+    cwd: options.cwd ?? w.home,
+    platform: "linux",
+    homedir: w.home,
+    fetch: (input, init) => w.fetch(input, init),
+    sleep: async () => {},
+  };
+  const code = await run(argv, io);
+  return { code, stdout, stderr };
+}
+
+export const configFile = (w: World) =>
+  path.join(w.home, "config", "dropsite", "config.json");
+
+export async function loggedIn(
+  w: World,
+  who: "ana" | "ben" = "ana",
+): Promise<void> {
+  const res = await cli(w, ["login", "--with-token", "--api-url", API_URL], {
+    stdin: `${w[who].token}\n`,
+  });
+  if (res.code !== 0) throw new Error(`login failed: ${res.stderr}`);
+}
