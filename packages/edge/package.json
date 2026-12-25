@@ -2,8 +2,18 @@
   "name": "@dropsite/edge",
   "version": "0.0.0",
   "private": true,
-  "description": "Edge function that maps a subdomain to its site folder.",
+  "description": "Edge rules for serving sites, and their tests against the Caddy setup.",
   "license": "MIT",
   "type": "module",
-  "main": "src/index.ts"
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@dropsite/adapter-storage-fs": "workspace:*",
+    "@dropsite/server": "workspace:*",
+    "@types/node": "^22.20.8",
+    "vitest": "^4.1.12"
+  }
 }

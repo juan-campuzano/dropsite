@@ -1,6 +1,173 @@
-# Placeholder: serve <name>.example.com from /srv/sites/<name>.
-# Wildcard certificates need a DNS challenge provider; see docs once ready.
-*.example.com {
-	root * /srv/sites/{labels.2}
-	file_server
+# dropsite edge and API entry point (spec/milestone-1/edge.md, docker.md).
+#
+# Set by caddy-entrypoint.sh from the DROPSITE_* settings:
+#   DROPSITE_APPS_DOMAIN     sites are <name>.<apps domain>
+#   DROPSITE_APPS_LABELS     number of labels in the apps domain (for {labels.N})
+#   DROPSITE_API_HOST        host name of the API
+#   DROPSITE_RESERVED_REGEX  ^(name|name|...)$ of built-in and operator reserved names
+#   DROPSITE_SERVER          address of the API server (default server:3000)
+#   DROPSITE_LISTEN          address Caddy listens on (default :80)
+#   DROPSITE_SITES_DIR       folder holding the sites (default /srv/sites)
+#
+# Site files are served straight from disk: the API being down never takes
+# sites down.
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+(platform_404) {
+	header Content-Type "text/html; charset=utf-8"
+	header Cache-Control "no-cache"
+	respond <<HTML
+		<!doctype html>
+		<html lang="en">
+		<head><meta charset="utf-8"><title>Not found</title></head>
+		<body><h1>Not found</h1><p>There is no site or page at this address.</p></body>
+		</html>
+		HTML 404
+}
+
+http://{$DROPSITE_LISTEN::80} {
+	# Every edge response, errors and redirects included.
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	@api host {$DROPSITE_API_HOST}
+	handle @api {
+		header -X-Content-Type-Options
+		header -Referrer-Policy
+		reverse_proxy {$DROPSITE_SERVER:server:3000}
+	}
+
+	# The site name is the single label in front of the apps domain.
+	# {labels.N} is already lower-cased, so MY-SITE.APPS... serves my-site.
+	@site {
+		host *.{$DROPSITE_APPS_DOMAIN}
+		vars_regexp name {labels.{$DROPSITE_APPS_LABELS}} ^[a-z0-9]+(-[a-z0-9]+)*$
+		vars_regexp len {labels.{$DROPSITE_APPS_LABELS}} ^.{3,63}$
+		not vars_regexp reserved {labels.{$DROPSITE_APPS_LABELS}} {$DROPSITE_RESERVED_REGEX}
+	}
+	handle @site {
+		root * {$DROPSITE_SITES_DIR:/srv/sites}/{labels.{$DROPSITE_APPS_LABELS}}/current
+
+		map {path} {ctype} {
+			~(?i)\.html?$ "text/html; charset=utf-8"
+			~(?i)\.css$ "text/css; charset=utf-8"
+			~(?i)\.m?js$ "text/javascript; charset=utf-8"
+			~(?i)\.(json|map)$ "application/json"
+			~(?i)\.txt$ "text/plain; charset=utf-8"
+			~(?i)\.xml$ "application/xml"
+			~(?i)\.svg$ "image/svg+xml"
+			~(?i)\.png$ "image/png"
+			~(?i)\.jpe?g$ "image/jpeg"
+			~(?i)\.gif$ "image/gif"
+			~(?i)\.webp$ "image/webp"
+			~(?i)\.avif$ "image/avif"
+			~(?i)\.ico$ "image/x-icon"
+			~(?i)\.woff2$ "font/woff2"
+			~(?i)\.wasm$ "application/wasm"
+			~(?i)\.pdf$ "application/pdf"
+			~(?i)\.mp4$ "video/mp4"
+			~(?i)\.webm$ "video/webm"
+			default "application/octet-stream"
+		}
+		map {path} {cache} {
+			~(?i)\.html?$ "no-cache"
+			default "public, max-age=60"
+		}
+		# Raw request URI split into path and query, for the 308 Location.
+		map {http.request.uri} {raw_path} {raw_query} {
+			~^([^?]*)(\?.*)?$ "${1}" "${2}"
+		}
+
+		@https protocol https
+		header @https Strict-Transport-Security "max-age=31536000"
+
+		route {
+			@not_get not method GET HEAD
+			handle @not_get {
+				header Allow "GET, HEAD"
+				respond 405
+			}
+
+			# A decoded path with a . or .. segment, a backslash, a NUL or bytes
+			# that are not UTF-8 never reaches the file system.
+			@bad_path {
+				vars_regexp {http.request.uri.path} (^|/)\.{1,2}(/|$)|\\|\x00|\x{FFFD}
+			}
+			handle @bad_path {
+				import platform_404
+			}
+
+			# /_ds/ is reserved for platform routes (milestone 2).
+			handle /_ds/* {
+				import platform_404
+			}
+
+			# Folders: <path>index.html, never a listing.
+			@folder_index {
+				path */
+				file {
+					try_files {path}index.html
+				}
+			}
+			handle @folder_index {
+				rewrite * {path}index.html
+				header Content-Type "text/html; charset=utf-8"
+				header Cache-Control "no-cache"
+				file_server
+			}
+
+			@file {
+				not path */
+				file {
+					try_files {path}
+				}
+			}
+			handle @file {
+				header Content-Type {ctype}
+				header Cache-Control {cache}
+				file_server
+			}
+
+			# /docs when docs/index.html exists: 308 to /docs/ with the query.
+			@folder_no_slash {
+				not path */
+				file {
+					try_files {path}/index.html
+				}
+			}
+			handle @folder_no_slash {
+				redir {raw_path}/{raw_query} 308
+			}
+
+			@site_404 file {
+				try_files /404.html
+			}
+			handle @site_404 {
+				rewrite * /404.html
+				header Content-Type "text/html; charset=utf-8"
+				header Cache-Control "no-cache"
+				file_server {
+					status 404
+				}
+			}
+
+			handle {
+				import platform_404
+			}
+		}
+	}
+
+	handle {
+		import platform_404
+	}
 }
