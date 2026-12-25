@@ -1,0 +1,189 @@
+import type { ApiApp } from "../app.js";
+import { readJsonBody } from "../body.js";
+import type { Config } from "../config.js";
+import { ApiError } from "../errors.js";
+import type { Logger } from "../logger.js";
+import { isReservedName, isValidSiteName, siteUrl } from "../names.js";
+import type { Registry, SiteRecord, SiteStorage } from "../ports.js";
+
+export interface SitesDependencies {
+  config: Config;
+  registry: Registry;
+  storage: SiteStorage;
+  clock: () => Date;
+  logger: Logger;
+}
+
+const VISIBILITIES = new Set(["private", "signed-in", "public"]);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function siteNotFound(): ApiError {
+  return new ApiError("site_not_found", "No such site.");
+}
+
+export function siteJson(site: SiteRecord, config: Config) {
+  return {
+    name: site.name,
+    url: siteUrl(site.name, config.apiOrigin, config.appsDomain),
+    visibility: site.visibility,
+    ownerId: site.ownerId,
+    createdAt: site.createdAt,
+    liveDeployId: site.liveDeployId,
+    lastDeployedAt: site.lastDeployedAt,
+  };
+}
+
+/**
+ * The caller's site, or `404 site_not_found`: a site owned by someone else
+ * and an invalid name look exactly like a missing site.
+ */
+export async function ownedSite(
+  registry: Registry,
+  name: string,
+  userId: string,
+): Promise<SiteRecord> {
+  if (!isValidSiteName(name)) throw siteNotFound();
+  const site = await registry.getSite(name);
+  if (!site || site.ownerId !== userId) throw siteNotFound();
+  return site;
+}
+
+function parseClaim(body: unknown): {
+  name: string;
+  visibility: string | undefined;
+} {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new ApiError(
+      "invalid_request",
+      "The request body must be a JSON object.",
+    );
+  }
+  const { name, visibility } = body as Record<string, unknown>;
+  if (typeof name !== "string") {
+    throw new ApiError(
+      "invalid_request",
+      "name is required and must be a string.",
+      {
+        details: { field: "name" },
+      },
+    );
+  }
+  if (
+    visibility !== undefined &&
+    (typeof visibility !== "string" || !VISIBILITIES.has(visibility))
+  ) {
+    throw new ApiError(
+      "invalid_request",
+      "visibility must be one of private, signed-in or public.",
+      {
+        details: { field: "visibility" },
+      },
+    );
+  }
+  return { name, visibility };
+}
+
+/** `/sites` and `/sites/{site}` (spec/milestone-1/naming-and-ownership.md). */
+export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
+  const { config, registry, storage, clock, logger } = deps;
+
+  api.get("/sites", async (c) => {
+    const sites = await registry.listSitesByOwner(c.get("user").id);
+    return c.json({ sites: sites.map((s) => siteJson(s, config)) }, 200);
+  });
+
+  api.post("/sites", async (c) => {
+    const user = c.get("user");
+    const { name, visibility } = parseClaim(
+      await readJsonBody(c, config.limits.maxRequestBodyBytes),
+    );
+
+    if (!isValidSiteName(name)) {
+      throw new ApiError(
+        "invalid_site_name",
+        "Site names are 3 to 63 characters: lowercase letters, digits and single hyphens, not at the start or end.",
+        { details: { name } },
+      );
+    }
+    if (visibility !== undefined && visibility !== "public") {
+      throw new ApiError(
+        "visibility_not_supported",
+        `Only public sites are supported for now; "${visibility}" arrives in a later version.`,
+        { details: { visibility } },
+      );
+    }
+    if (isReservedName(name, config.extraReservedNames)) {
+      throw new ApiError(
+        "site_name_reserved",
+        `"${name}" is reserved and cannot be claimed.`,
+        {
+          details: { name },
+        },
+      );
+    }
+
+    const result = await registry.claimSite(name, user.id, {
+      now: clock(),
+      maxSites: config.limits.maxSitesPerUser,
+      visibility: "public",
+    });
+    switch (result.kind) {
+      case "created":
+        return c.json(siteJson(result.site, config), 201);
+      case "existing":
+        return c.json(siteJson(result.site, config), 200);
+      case "taken":
+        throw new ApiError("site_name_taken", `"${name}" is already taken.`, {
+          details: { name },
+        });
+      case "cooldown":
+        throw new ApiError(
+          "site_name_unavailable",
+          `"${name}" was deleted recently and cannot be claimed yet.`,
+          { details: { name } },
+        );
+      case "limit_reached":
+        throw new ApiError(
+          "site_limit_reached",
+          `You already own ${config.limits.maxSitesPerUser} sites, the maximum.`,
+          {
+            details: {
+              limit: "maxSitesPerUser",
+              max: config.limits.maxSitesPerUser,
+            },
+          },
+        );
+    }
+  });
+
+  api.get("/sites/:site", async (c) => {
+    const site = await ownedSite(
+      registry,
+      c.req.param("site"),
+      c.get("user").id,
+    );
+    return c.json(siteJson(site, config), 200);
+  });
+
+  api.delete("/sites/:site", async (c) => {
+    const site = await ownedSite(
+      registry,
+      c.req.param("site"),
+      c.get("user").id,
+    );
+    const now = clock();
+    const cooldownUntil = new Date(
+      now.getTime() + config.limits.nameCooldownDays * DAY_MS,
+    );
+    // The registry first: once the site is gone there, no finalize can make a
+    // new version live. Then the files stop being served, before the 204.
+    if (!(await registry.deleteSite(site.name, { now, cooldownUntil })))
+      throw siteNotFound();
+    await storage.removeSite(site.name);
+    logger.info("site_deleted", {
+      site: site.name,
+      requestId: c.get("requestId"),
+    });
+    return c.body(null, 204);
+  });
+}

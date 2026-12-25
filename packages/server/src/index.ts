@@ -11,3 +11,4 @@ export type { ApiApp, AppEnv, AppOptions, HealthCheck } from "./app.js";
 export { bearerAuth, unauthenticated } from "./auth.js";
 export { createApi } from "./api.js";
 export type { ApiDependencies } from "./api.js";
+export * from "./names.js";

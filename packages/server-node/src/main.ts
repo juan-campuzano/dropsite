@@ -5,9 +5,23 @@ import {
   createJsonLogger,
   loadConfig,
   type Config,
+  type SiteStorage,
 } from "@dropsite/server";
 import { createPostgresRegistry } from "@dropsite/adapter-db-postgres";
 import { ADMIN_USAGE, runAdmin } from "./admin.js";
+
+/**
+ * Until storage-fs is wired in (issue #7), nothing can be deployed, so there
+ * are no files to serve or remove.
+ */
+const noStorageYet: SiteStorage = {
+  listLiveFiles: async () => [],
+  signUpload: () => Promise.reject(new Error("storage-fs is not wired in yet")),
+  listStagedBlobs: async () => [],
+  activate: () => Promise.reject(new Error("storage-fs is not wired in yet")),
+  discardStaging: async () => {},
+  removeSite: async () => {},
+};
 
 /**
  * Entry point of `dropsite-server`: `serve` (the default) or an admin
@@ -56,7 +70,7 @@ async function main(argv: string[]): Promise<number> {
     connectionString: config.databaseUrl,
   });
   await registry.migrate();
-  const app = createApi({ config, registry, logger });
+  const app = createApi({ config, registry, storage: noStorageYet, logger });
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
     logger.info("listening", {
       port: info.port,
