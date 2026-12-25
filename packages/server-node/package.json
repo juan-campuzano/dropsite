@@ -1,0 +1,26 @@
+{
+  "name": "@dropsite/server-node",
+  "version": "0.0.0",
+  "private": true,
+  "description": "dropsite-server for Node.js: the API with db-postgres, and the admin commands.",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/main.ts",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dropsite/adapter-db-postgres": "workspace:*",
+    "@dropsite/server": "workspace:*",
+    "@hono/node-server": "^1.19.20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "vitest": "^4.1.12",
+    "pg": "^8.23.1",
+    "@types/pg": "^8.23.1"
+  }
+}

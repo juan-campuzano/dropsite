@@ -4,9 +4,14 @@ import { HTTPException } from "hono/http-exception";
 import type { Config } from "./config.js";
 import { ApiError } from "./errors.js";
 import { redactPath, silentLogger, type Logger } from "./logger.js";
+import type { User } from "./ports.js";
 
 export interface AppEnv {
-  Variables: { requestId: string };
+  Variables: {
+    requestId: string;
+    /** The authenticated caller, set by the auth middleware. */
+    user: User;
+  };
 }
 
 export type ApiApp = Hono<AppEnv>;
