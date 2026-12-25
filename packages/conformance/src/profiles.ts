@@ -17,7 +17,7 @@ export const PROFILES = {
     DROPSITE_MAX_FILE_BYTES: "1024",
   },
   // M1-NAME-008 and M1-OWN-006 make 21 claims in an hour, over the default
-  // claim rate limit of 20 (open spec question on PR #28).
+  // claim rate limit of 20; the criteria run with this raised limit.
   "many-claims": {
     DROPSITE_RESERVED_NAMES: "medium",
     DROPSITE_RATE_CLAIMS_PER_HOUR: "100",
