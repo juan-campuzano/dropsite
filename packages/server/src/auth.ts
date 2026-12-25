@@ -25,11 +25,13 @@ export function bearerAuth(
     const match = /^Bearer[ ]+(\S+)[ ]*$/i.exec(header);
     const token = match?.[1];
     if (!token || !ACCESS_TOKEN_PATTERN.test(token)) throw unauthenticated();
-    const user = await registry.findUserByTokenHash(hashToken(token), {
+    const tokenHash = hashToken(token);
+    const user = await registry.findUserByTokenHash(tokenHash, {
       now: clock(),
     });
     if (!user) throw unauthenticated();
     c.set("user", user);
+    c.set("tokenId", tokenHash.slice(0, 32));
     await next();
   };
 }

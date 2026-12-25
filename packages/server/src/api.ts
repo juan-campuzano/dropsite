@@ -4,6 +4,7 @@ import type { Config } from "./config.js";
 import { silentLogger, type Logger } from "./logger.js";
 import type { Registry, SiteStorage } from "./ports.js";
 import { createKeyedMutex } from "./mutex.js";
+import { createRateLimiter } from "./rate-limit.js";
 import { deployRoutes } from "./routes/deploys.js";
 import { meRoutes } from "./routes/me.js";
 import { siteRoutes } from "./routes/sites.js";
@@ -25,6 +26,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
   const clock = deps.clock ?? (() => new Date());
   const logger = deps.logger ?? silentLogger;
   const siteMutex = createKeyedMutex();
+  const rateLimits = createRateLimiter(deps.registry, deps.config, clock);
   return createApp({
     config: deps.config,
     logger,
@@ -39,7 +41,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
         storage: deps.storage,
         clock,
       });
-      meRoutes(api);
+      meRoutes(api, rateLimits);
       const routeDeps = {
         config: deps.config,
         registry: deps.registry,
@@ -47,6 +49,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
         clock,
         logger,
         siteMutex,
+        rateLimits,
       };
       siteRoutes(api, routeDeps);
       deployRoutes(api, routeDeps);
