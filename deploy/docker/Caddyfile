@@ -42,8 +42,6 @@ http://{$DROPSITE_LISTEN::80} {
 
 	@api host {$DROPSITE_API_HOST}
 	handle @api {
-		header -X-Content-Type-Options
-		header -Referrer-Policy
 		reverse_proxy {$DROPSITE_SERVER:server:3000}
 	}
 

@@ -37,11 +37,9 @@ export function newRequestId(): string {
 }
 
 export function errorResponse(c: Context<AppEnv>, error: ApiError): Response {
-  const response = c.json(error.toBody(c.get("requestId")), error.status);
-  for (const [name, value] of Object.entries(error.headers)) {
-    response.headers.set(name, value);
-  }
-  return response;
+  // Headers go through c.json: changing response.headers afterwards works in
+  // app.request() but is lost by @hono/node-server's fast response path.
+  return c.json(error.toBody(c.get("requestId")), error.status, error.headers);
 }
 
 function routePattern(path: string): RegExp {

@@ -1,0 +1,28 @@
+import { fileURLToPath } from "node:url";
+
+/**
+ * Where the deployment under test is. Defaults match deploy/docker.
+ *
+ * CONFORMANCE_API_URL   API base URL ending in /v1
+ * CONFORMANCE_EDGE      host:port that answers <name>.<apps domain> (requests carry the Host header)
+ * CONFORMANCE_APPS      apps domain with port, as in site URLs
+ * CONFORMANCE_ADMIN     command prefix for dropsite-server admin commands
+ * CONFORMANCE_PROFILE   which settings the deployment runs with (see profiles.ts)
+ */
+export const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
+
+export const config = {
+  apiUrl: (
+    process.env.CONFORMANCE_API_URL ?? "http://api.localhost:8080/v1"
+  ).replace(/\/+$/, ""),
+  edge: process.env.CONFORMANCE_EDGE ?? "127.0.0.1:8080",
+  apps: process.env.CONFORMANCE_APPS ?? "apps.localhost:8080",
+  admin:
+    process.env.CONFORMANCE_ADMIN ??
+    `docker compose --project-directory ${repoRoot}deploy/docker -f ${repoRoot}deploy/docker/compose.yaml exec -T server dropsite-server`,
+  profile: process.env.CONFORMANCE_PROFILE ?? "default",
+  cli: process.env.CONFORMANCE_CLI ?? `${repoRoot}packages/cli/dist/bin.js`,
+};
+
+export const siteUrl = (name: string) =>
+  `${new URL(config.apiUrl).protocol}//${name}.${config.apps}/`;
