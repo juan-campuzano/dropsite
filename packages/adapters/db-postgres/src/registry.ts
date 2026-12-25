@@ -19,6 +19,11 @@ export interface PostgresRegistryOptions {
   pool?: pg.Pool;
   /** Extra pool settings, for example `options: "-c search_path=..."` in tests. */
   poolConfig?: pg.PoolConfig;
+  /**
+   * Called when an idle connection fails, for example when Postgres
+   * restarts. Without a listener such an error would end the process.
+   */
+  onPoolError?: (error: Error) => void;
 }
 
 export interface PostgresRegistry extends Registry {
@@ -126,6 +131,8 @@ export function createPostgresRegistry(
       connectionString: options.connectionString,
       ...options.poolConfig,
     });
+
+  if (ownsPool) pool.on("error", (error) => options.onPoolError?.(error));
 
   async function transaction<T>(
     fn: (client: pg.PoolClient) => Promise<T>,

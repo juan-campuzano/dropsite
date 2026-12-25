@@ -32,7 +32,9 @@ rules are part of the contract.
 ## Configuration
 
 Settings are environment variables of `server` (and, for the domains, of
-`caddy`). `deploy/docker/.env.example` lists them.
+`caddy`). `deploy/docker/.env.example` lists them. Compose passes the
+Postgres password to the server as `PGPASSWORD` beside a `DATABASE_URL`
+without one, so any characters work in it.
 
 | Variable                  | Default                                          | Meaning                                                                            |
 | ------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------- |
@@ -41,6 +43,9 @@ Settings are environment variables of `server` (and, for the domains, of
 | `DATABASE_URL`            | points at the `postgres` service                 | Postgres connection string.                                                        |
 | `DROPSITE_UPLOAD_SECRET`  | none, required                                   | At least 32 bytes, used to sign upload tokens.                                     |
 | `DROPSITE_RESERVED_NAMES` | empty                                            | Extra reserved names, comma-separated.                                             |
+| `DROPSITE_HTTP_PORT`      | `8080`                                           | Port Caddy publishes on the host. Keep it equal to the API origin's port.          |
+| `DROPSITE_SITES_DIR`      | `/srv/sites`                                     | Folder of the `sites` volume, in `server` and `caddy`.                             |
+| `PORT`                    | `3000`                                           | Port the server listens on inside its container.                                   |
 | Limit settings            | see [limits-and-errors.md](limits-and-errors.md) |                                                                                    |
 
 The server refuses to start, with a clear message, if `DROPSITE_UPLOAD_SECRET`

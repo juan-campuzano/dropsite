@@ -55,6 +55,8 @@ async function main(argv: string[]): Promise<number> {
   const logger = createJsonLogger();
   const registry = createPostgresRegistry({
     connectionString: config.databaseUrl,
+    onPoolError: (error) =>
+      logger.error("database_connection_lost", { message: error.message }),
   });
   await registry.migrate();
   const storage = createStorageFsAdapter({
