@@ -1,6 +1,7 @@
 import type { Adapters } from "./ports.js";
 
 export * from "./ports.js";
+export * from "./limits.js";
 
 /**
  * Placeholder for the Hono app factory. The real server will expose the

@@ -1,114 +1,389 @@
 openapi: 3.1.0
 info:
   title: dropsite API
-  version: 0.0.0
+  version: 0.1.0
   summary: The contract shared by the SDK, the CLI, the mobile app and every server adapter.
+  description: |
+    Version 0.1.0 is the milestone 1 contract: claiming site names and
+    deploying folders. Behavior is specified in `spec/milestone-1/`.
+
+    Every operation carries `x-dropsite-milestone`, the milestone that
+    implements it. Operations of later milestones are drafts: they are here to
+    show where the API is going and are not covered by the milestone 1
+    conformance suite.
+
+    Errors always use the `Error` body. Clients branch on `error.code`.
   license:
     name: MIT
     identifier: MIT
 servers:
-  - url: https://api.example.com
+  - url: http://api.localhost:8080/v1
+    description: Local Docker setup (deploy/docker).
+  - url: https://api.example.com/v1
     description: Replace with your own API host.
 tags:
-  - name: sites
-  - name: deploys
-  - name: db
-  - name: files
-  - name: ai
   - name: auth
+    description: The caller's identity.
+  - name: sites
+    description: Claiming, listing and deleting site names.
+  - name: deploys
+    description: Replacing a site's files.
+  - name: uploads
+    description: Upload endpoint used by storage adapters that receive blobs through the API.
+  - name: db
+    description: Per-site document collections (milestone 2 draft).
+  - name: files
+    description: User file uploads (milestone 2 draft).
+  - name: ai
+    description: AI proxy (milestone 4 draft).
 security:
   - bearerAuth: []
 paths:
+  /me:
+    get:
+      tags: [auth]
+      operationId: getCurrentUser
+      summary: Return the user the access token belongs to.
+      x-dropsite-milestone: 1
+      responses:
+        "200":
+          description: The caller.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
   /sites:
     get:
       tags: [sites]
       operationId: listSites
       summary: List the sites owned by the caller.
+      x-dropsite-milestone: 1
       responses:
         "200":
-          description: Sites owned by the caller.
+          description: Sites owned by the caller, sorted by name.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Site"
+                type: object
+                required: [sites]
+                properties:
+                  sites:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
     post:
       tags: [sites]
       operationId: claimSite
       summary: Claim a site name.
+      description: |
+        Claims a free name for the caller. Idempotent for the owner: claiming a
+        name the caller already owns answers 200 with the existing site.
+        See spec/milestone-1/naming-and-ownership.md.
+      x-dropsite-milestone: 1
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [name]
-              properties:
-                name:
-                  $ref: "#/components/schemas/SiteName"
-                visibility:
-                  $ref: "#/components/schemas/Visibility"
+              $ref: "#/components/schemas/ClaimSiteRequest"
       responses:
-        "201":
-          description: Site claimed.
+        "200":
+          description: The caller already owned this name.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Site"
+        "201":
+          description: Site claimed.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Site"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
           $ref: "#/components/responses/Error"
   /sites/{site}:
     parameters:
       - $ref: "#/components/parameters/Site"
+    get:
+      tags: [sites]
+      operationId: getSite
+      summary: Get one of the caller's sites.
+      x-dropsite-milestone: 1
+      responses:
+        "200":
+          description: The site.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
     delete:
       tags: [sites]
       operationId: deleteSite
       summary: Delete a site and its files.
+      description: |
+        The site stops being served at once and the name enters a cooldown
+        during which only the previous owner can claim it again.
+      x-dropsite-milestone: 1
       responses:
         "204":
           description: Deleted.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
   /sites/{site}/deploys:
     parameters:
       - $ref: "#/components/parameters/Site"
+    get:
+      tags: [deploys]
+      operationId: listDeploys
+      summary: List the site's deploys, newest first.
+      x-dropsite-milestone: 1
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: The `nextCursor` of the previous page.
+          schema:
+            type: string
+            maxLength: 512
+      responses:
+        "200":
+          description: A page of deploys.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deploys]
+                properties:
+                  deploys:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Deploy"
+                  nextCursor:
+                    type: string
+                    description: Absent on the last page.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
     post:
       tags: [deploys]
       operationId: createDeploy
-      summary: Start a deploy from a file manifest; returns signed upload URLs for changed files only.
+      summary: Start a deploy from a manifest; returns upload URLs for the blobs the site does not have.
+      description: |
+        The manifest is the complete file set of the new version. Any other
+        pending deploy of the site becomes `superseded`.
+        See spec/milestone-1/deploy-protocol.md.
+      x-dropsite-milestone: 1
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [files]
-              properties:
-                files:
-                  type: array
-                  items:
-                    type: object
-                    required: [path, hash, size]
-                    properties:
-                      path: { type: string }
-                      hash: { type: string, description: SHA-256 of the file. }
-                      size: { type: integer, minimum: 0 }
+              $ref: "#/components/schemas/CreateDeployRequest"
       responses:
         "201":
-          description: Deploy created.
+          description: Deploy created with status `pending`.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeployCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /sites/{site}/deploys/{deployId}:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+      - $ref: "#/components/parameters/DeployId"
+    get:
+      tags: [deploys]
+      operationId: getDeploy
+      summary: Get one deploy.
+      x-dropsite-milestone: 1
+      responses:
+        "200":
+          description: The deploy.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Deploy"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /sites/{site}/deploys/{deployId}/finalize:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+      - $ref: "#/components/parameters/DeployId"
+    post:
+      tags: [deploys]
+      operationId: finalizeDeploy
+      summary: Check that every blob is present and make the deploy live in one step.
+      description: |
+        Idempotent: finalizing a finalized deploy answers 200 and changes
+        nothing. A deploy with missing blobs stays pending and answers 409
+        `deploy_incomplete`.
+      x-dropsite-milestone: 1
+      responses:
+        "200":
+          description: The deploy is finalized.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deploy"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /uploads/{uploadToken}:
+    parameters:
+      - name: uploadToken
+        in: path
+        required: true
+        description: Opaque signed token from an `Upload.url`. It is the credential.
+        schema:
+          type: string
+          maxLength: 2048
+    put:
+      tags: [uploads]
+      operationId: uploadBlob
+      summary: Upload one blob of a pending deploy.
+      description: |
+        Only served when the storage adapter receives uploads through the API
+        (storage-fs). Clients never build this URL: they use `Upload.url` as
+        given. Retrying a successful upload answers 204 again.
+      x-dropsite-milestone: 1
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              contentMediaType: application/octet-stream
+      responses:
+        "204":
+          description: Blob stored.
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        default:
+          $ref: "#/components/responses/Error"
   /sites/{site}/collections/{collection}:
     parameters:
       - $ref: "#/components/parameters/Site"
       - name: collection
         in: path
         required: true
-        schema: { type: string }
+        schema:
+          type: string
+          pattern: "^[a-z][a-z0-9_-]{0,62}$"
     get:
       tags: [db]
       operationId: listDocuments
+      summary: List documents in a collection (milestone 2 draft).
+      x-dropsite-milestone: 2
       responses:
         "200":
           description: Documents in the collection.
@@ -118,9 +393,15 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Document"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        default:
+          $ref: "#/components/responses/Error"
     post:
       tags: [db]
       operationId: createDocument
+      summary: Create a document (milestone 2 draft).
+      x-dropsite-milestone: 2
       requestBody:
         required: true
         content:
@@ -134,48 +415,59 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Document"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        default:
+          $ref: "#/components/responses/Error"
   /sites/{site}/files:
     parameters:
       - $ref: "#/components/parameters/Site"
     post:
       tags: [files]
       operationId: signFileUpload
-      summary: Get a signed URL to upload a user file.
+      summary: Get a signed URL to upload a user file (milestone 2 draft).
+      x-dropsite-milestone: 2
       responses:
         "201":
           description: Signed upload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Upload"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        default:
+          $ref: "#/components/responses/Error"
   /sites/{site}/ai/chat:
     parameters:
       - $ref: "#/components/parameters/Site"
     post:
       tags: [ai]
       operationId: aiChat
-      summary: Streaming chat completion, subject to the caller's daily quota.
+      summary: Streaming chat completion, subject to the caller's daily quota (milestone 4 draft).
+      x-dropsite-milestone: 4
       responses:
         "200":
           description: Server-sent events stream.
           content:
             text/event-stream:
-              schema: { type: string }
-        "429":
-          $ref: "#/components/responses/Error"
-  /me:
-    get:
-      tags: [auth]
-      operationId: getCurrentUser
-      responses:
-        "200":
-          description: The signed-in user.
-          content:
-            application/json:
               schema:
-                $ref: "#/components/schemas/User"
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
-      description: A per-site token (SDK) or a CLI / mobile token.
+      description: |
+        Milestone 1: a personal access token (`ds_pat_...`) created by the
+        operator. Milestone 2 adds per-site tokens for the SDK and device-flow
+        tokens for the CLI and the mobile app.
   parameters:
     Site:
       name: site
@@ -183,9 +475,119 @@ components:
       required: true
       schema:
         $ref: "#/components/schemas/SiteName"
+    DeployId:
+      name: deployId
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/DeployId"
+  headers:
+    X-Request-Id:
+      description: Identifier of the request, also present in error bodies and server logs.
+      schema:
+        type: string
+    Retry-After:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+        minimum: 1
   responses:
+    BadRequest:
+      description: |
+        `invalid_request`, `invalid_site_name`, `visibility_not_supported`,
+        `invalid_path` or `duplicate_path`.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthenticated:
+      description: "`unauthenticated`: missing, malformed, unknown or revoked token."
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            const: Bearer
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: "`site_limit_reached` or `invalid_upload_token`."
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: "`site_not_found` (also for sites owned by someone else) or `deploy_not_found`."
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: |
+        `site_name_taken`, `site_name_reserved`, `site_name_unavailable`,
+        `deploy_not_pending` or `deploy_incomplete`.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Gone:
+      description: "`upload_expired`: the deploy is no longer pending."
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooLarge:
+      description: "`payload_too_large`, `file_too_large`, `too_many_files` or `site_too_large`."
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unprocessable:
+      description: "`size_mismatch` or `hash_mismatch`."
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RateLimited:
+      description: "`rate_limited`."
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     Error:
-      description: Error.
+      description: Any other error, for example `internal_error` or `service_unavailable`.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
       content:
         application/json:
           schema:
@@ -193,53 +595,218 @@ components:
   schemas:
     SiteName:
       type: string
-      pattern: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+      description: |
+        A single DNS label: 3 to 63 characters, lowercase letters, digits and
+        single hyphens, not starting or ending with a hyphen.
+      minLength: 3
+      maxLength: 63
+      pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
     Visibility:
       type: string
+      description: Always `public` in milestone 1. `private` becomes the default in milestone 2.
       enum: [private, signed-in, public]
-      default: private
+    ClaimSiteRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          $ref: "#/components/schemas/SiteName"
+        visibility:
+          $ref: "#/components/schemas/Visibility"
     Site:
       type: object
-      required: [name, visibility, url]
+      required:
+        [
+          name,
+          url,
+          visibility,
+          ownerId,
+          createdAt,
+          liveDeployId,
+          lastDeployedAt,
+        ]
       properties:
-        name: { $ref: "#/components/schemas/SiteName" }
-        visibility: { $ref: "#/components/schemas/Visibility" }
-        url: { type: string, format: uri }
-        createdAt: { type: string, format: date-time }
+        name:
+          $ref: "#/components/schemas/SiteName"
+        url:
+          type: string
+          format: uri
+          description: "`<scheme>://<name>.<apps-domain>[:<port>]/`, always ending with `/`."
+        visibility:
+          $ref: "#/components/schemas/Visibility"
+        ownerId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        liveDeployId:
+          description: The finalized deploy currently served, or null before the first deploy.
+          oneOf:
+            - $ref: "#/components/schemas/DeployId"
+            - type: "null"
+        lastDeployedAt:
+          description: When the live deploy was finalized, or null.
+          oneOf:
+            - type: string
+              format: date-time
+            - type: "null"
+    DeployId:
+      type: string
+      description: Opaque, URL-safe identifier.
+      minLength: 1
+      maxLength: 64
+      pattern: "^[A-Za-z0-9_-]+$"
+    Sha256:
+      type: string
+      description: Lowercase hexadecimal SHA-256 digest.
+      pattern: "^[0-9a-f]{64}$"
+    ManifestEntry:
+      type: object
+      required: [path, hash, size]
+      additionalProperties: false
+      properties:
+        path:
+          type: string
+          description: |
+            Relative POSIX path (see spec/milestone-1/deploy-protocol.md for the
+            full rules, which the server checks beyond this schema).
+          minLength: 1
+          maxLength: 1024
+        hash:
+          $ref: "#/components/schemas/Sha256"
+        size:
+          type: integer
+          minimum: 0
+    CreateDeployRequest:
+      type: object
+      required: [files]
+      properties:
+        files:
+          type: array
+          description: The complete file set of the new version. The maximum count is a server setting (default 2000).
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/ManifestEntry"
+    DeployStatus:
+      type: string
+      enum: [pending, finalized, superseded, expired]
     Deploy:
       type: object
-      required: [id, uploads]
+      required: [id, site, status, createdAt, createdBy, fileCount, totalBytes]
       properties:
-        id: { type: string }
-        uploads:
-          type: array
-          items:
-            type: object
-            required: [path, url]
-            properties:
-              path: { type: string }
-              url: { type: string, format: uri }
+        id:
+          $ref: "#/components/schemas/DeployId"
+        site:
+          $ref: "#/components/schemas/SiteName"
+        status:
+          $ref: "#/components/schemas/DeployStatus"
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          description: Id of the user who created the deploy.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Present while the deploy is pending.
+        finalizedAt:
+          type: string
+          format: date-time
+          description: Present once the deploy is finalized.
+        fileCount:
+          type: integer
+          minimum: 1
+        totalBytes:
+          type: integer
+          minimum: 0
+        url:
+          type: string
+          format: uri
+          description: The site URL. Present in finalize responses.
+    DeployCreated:
+      allOf:
+        - $ref: "#/components/schemas/Deploy"
+        - type: object
+          required: [uploads, expiresAt]
+          properties:
+            uploads:
+              type: array
+              description: One entry per blob the server needs. Empty when it has them all.
+              items:
+                $ref: "#/components/schemas/Upload"
+    Upload:
+      type: object
+      required: [hash, size, method, url, headers, expiresAt]
+      properties:
+        hash:
+          $ref: "#/components/schemas/Sha256"
+        size:
+          type: integer
+          minimum: 0
+        method:
+          type: string
+          enum: [PUT]
+        url:
+          type: string
+          format: uri
+          description: Opaque. Send the blob here with exactly `headers` and no Authorization header.
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
     Document:
       type: object
       required: [id, collection, data]
       properties:
-        id: { type: string }
-        collection: { type: string }
-        data: { type: object }
-        ownerId: { type: string }
-        createdAt: { type: string, format: date-time }
-        updatedAt: { type: string, format: date-time }
+        id:
+          type: string
+        collection:
+          type: string
+        data:
+          type: object
+        ownerId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
     User:
       type: object
       required: [id, name]
       properties:
-        id: { type: string }
-        name: { type: string }
-        email: { type: string, format: email }
-        image: { type: string, format: uri }
+        id:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        image:
+          type: string
+          format: uri
     Error:
       type: object
-      required: [code, message]
+      required: [error]
       properties:
-        code: { type: string }
-        message: { type: string }
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code:
+              type: string
+              description: Stable error code. See spec/milestone-1/limits-and-errors.md.
+              examples: [site_name_taken]
+            message:
+              type: string
+              description: Human-readable English sentence. May change.
+            details:
+              type: object
+              description: Code-specific data, for example `limit`, `max`, `actual`, `path`, `missing`.
+            requestId:
+              type: string

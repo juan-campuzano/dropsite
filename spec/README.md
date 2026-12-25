@@ -1,5 +1,20 @@
 # spec
 
-The dropsite HTTP API contract (`openapi.yaml`). The SDK, CLI, Dart client and every server adapter follow it, and adapters will get conformance tests against it.
+The dropsite contract. The SDK, CLI, Dart client and every server adapter
+follow it, and a conformance suite tests each deployment against it.
 
-Status: skeleton.
+| Path                           | What it is                                                          |
+| ------------------------------ | ------------------------------------------------------------------- |
+| [`openapi.yaml`](openapi.yaml) | The HTTP API. Each operation is tagged with `x-dropsite-milestone`. |
+| [`milestone-1/`](milestone-1/) | Milestone 1: naming, deploys, edge rules, CLI, limits, acceptance.  |
+
+Status: milestone 1 spec is a draft for review. See
+[docs/roadmap.md](../docs/roadmap.md) for the milestone plan.
+
+## Working with the spec
+
+- A change to behavior starts here, in the same pull request as the code that
+  implements it, or before it.
+- Acceptance criteria have stable IDs (`M1-DEPLOY-004`). Do not renumber them:
+  retire an ID by marking it removed and add a new one.
+- Lint the OpenAPI file with `pnpm lint:spec`.

@@ -15,7 +15,8 @@ Requirements:
 
 ```sh
 pnpm install
-pnpm lint          # ESLint + Prettier check for all TypeScript packages
+pnpm lint          # ESLint for all TypeScript packages
+pnpm lint:spec     # lint spec/openapi.yaml
 ```
 
 Dart and Flutter:
@@ -28,7 +29,10 @@ cd apps/mobile && flutter pub get && flutter analyze
 ## Guidelines
 
 - **The contract comes first.** A change to the HTTP API starts as a change to
-  `spec/openapi.yaml`, so every adapter and client can follow it.
+  `spec/openapi.yaml`, so every adapter and client can follow it. Behavior is
+  specified per milestone in `spec/` (see [docs/roadmap.md](docs/roadmap.md)).
+- **Tests follow the acceptance criteria.** A test that covers a criterion starts
+  its title with the criterion's ID, for example `M1-DEPLOY-004`.
 - **Adapters stay behind interfaces.** The SDK, CLI and mobile app only talk to
   the dropsite API, never to a cloud provider directly.
 - **Security matters.** Anything touching tokens, cookies, per-site isolation or

@@ -1,0 +1,14 @@
+# OpenAPI lint settings for spec/openapi.yaml (run by CI).
+extends:
+  - recommended
+rules:
+  # The servers list documents the local Docker URL and a placeholder on purpose.
+  no-server-example.com: off
+  rule/operation-has-milestone:
+    subject:
+      type: Operation
+      property: x-dropsite-milestone
+    assertions:
+      defined: true
+    message: Every operation needs `x-dropsite-milestone`, the milestone that implements it.
+    severity: error
