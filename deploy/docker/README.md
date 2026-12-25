@@ -3,7 +3,9 @@
 The reference deployment: Caddy (edge and entry point), the dropsite server
 and Postgres. It runs on a laptop with no DNS changes: the API is at
 `http://api.localhost:8080` and each site at `http://<name>.apps.localhost:8080`.
-The full description is in [spec/milestone-1/docker.md](../../spec/milestone-1/docker.md).
+The full description is in [spec/milestone-1/docker.md](../../spec/milestone-1/docker.md);
+[docs/self-hosting.md](../../docs/self-hosting.md) is the step-by-step guide,
+including how to build the CLI.
 
 ## First run
 
