@@ -2,7 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 import { createApi, loadConfig, type Registry } from "@dropsite/server";
-import { createMemoryRegistry } from "@dropsite/server/testing";
+import {
+  createMemoryRegistry,
+  createRecordingStorage,
+} from "@dropsite/server/testing";
 import {
   createPostgresRegistry,
   type PostgresRegistry,
@@ -117,7 +120,11 @@ describe("admin commands", () => {
     const token = (
       await admin(registry, "tokens", "create", "--email", "ana@example.com")
     ).stdout.trim();
-    const res = await createApi({ config, registry }).request("/v1/me", {
+    const res = await createApi({
+      config,
+      registry,
+      storage: createRecordingStorage(),
+    }).request("/v1/me", {
       headers: { Authorization: `Bearer ${token}` },
     });
     expect(res.status).toBe(200);
@@ -145,7 +152,11 @@ describe("admin commands", () => {
     );
     const revoked = await admin(registry, "tokens", "revoke", record!.id);
     expect(revoked.code).toBe(0);
-    const res = await createApi({ config, registry }).request("/v1/me", {
+    const res = await createApi({
+      config,
+      registry,
+      storage: createRecordingStorage(),
+    }).request("/v1/me", {
       headers: { Authorization: `Bearer ${token}` },
     });
     expect(res.status).toBe(401);

@@ -7,7 +7,7 @@ import {
   generateAccessToken,
   hashToken,
 } from "../src/tokens.js";
-import { testConfig, type ErrorJson } from "./helpers.js";
+import { recordingStorage, testConfig, type ErrorJson } from "./helpers.js";
 
 describe("personal access tokens", () => {
   let registry: Registry;
@@ -30,7 +30,11 @@ describe("personal access tokens", () => {
       label: "laptop",
       createdAt: new Date().toISOString(),
     });
-    app = createApi({ config: testConfig(), registry });
+    app = createApi({
+      config: testConfig(),
+      registry,
+      storage: recordingStorage(),
+    });
   });
 
   const get = (path: string, token?: string) =>
@@ -127,6 +131,7 @@ describe("personal access tokens", () => {
     const down = createApi({
       config: testConfig(),
       registry: { ...registry, ping: () => Promise.reject(new Error("down")) },
+      storage: recordingStorage(),
     });
     expect((await down.request("/healthz")).status).toBe(503);
   });

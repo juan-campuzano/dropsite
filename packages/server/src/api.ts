@@ -1,13 +1,15 @@
 import { createApp, type ApiApp, type HealthCheck } from "./app.js";
 import { bearerAuth } from "./auth.js";
 import type { Config } from "./config.js";
-import type { Logger } from "./logger.js";
-import type { Registry } from "./ports.js";
+import { silentLogger, type Logger } from "./logger.js";
+import type { Registry, SiteStorage } from "./ports.js";
 import { meRoutes } from "./routes/me.js";
+import { siteRoutes } from "./routes/sites.js";
 
 export interface ApiDependencies {
   config: Config;
   registry: Registry;
+  storage: SiteStorage;
   logger?: Logger;
   /** Current time. Tests pass a controllable clock. */
   clock?: () => Date;
@@ -18,9 +20,10 @@ export interface ApiDependencies {
 /** The milestone 1 API: `createApp` plus authentication and the `/v1` routes. */
 export function createApi(deps: ApiDependencies): ApiApp {
   const clock = deps.clock ?? (() => new Date());
+  const logger = deps.logger ?? silentLogger;
   return createApp({
     config: deps.config,
-    logger: deps.logger,
+    logger,
     healthChecks: [
       () => deps.registry.ping(),
       ...(deps.extraHealthChecks ?? []),
@@ -28,6 +31,13 @@ export function createApi(deps: ApiDependencies): ApiApp {
     routes: (api) => {
       api.use("*", bearerAuth(deps.registry, clock));
       meRoutes(api);
+      siteRoutes(api, {
+        config: deps.config,
+        registry: deps.registry,
+        storage: deps.storage,
+        clock,
+        logger,
+      });
     },
   });
 }
