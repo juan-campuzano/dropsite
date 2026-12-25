@@ -147,24 +147,40 @@ describe("sites API", () => {
     });
   });
 
-  test("M1-NAME-009 only public visibility is accepted", async () => {
-    for (const visibility of ["private", "signed-in"]) {
-      const res = await claim("vis-site", t.ana.token, { visibility });
-      expect(res.status).toBe(400);
-      expect(await code(res)).toBe("visibility_not_supported");
-    }
-    expect(await t.registry.getSite("vis-site")).toBeNull();
-    expect(
-      (await claim("vis-site", t.ana.token, { visibility: "public" })).status,
-    ).toBe(201);
+  test("M2-VIS-001 a site claimed without visibility is private", async () => {
+    const res = await claim("vis-default");
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as SiteJson).visibility).toBe("private");
   });
 
-  test("M1-NAME-010 a new site is public, has no live deploy and has the right URL", async () => {
+  test("M2-VIS-002 claims accept signed-in and public, and refuse other values", async () => {
+    for (const visibility of ["signed-in", "public"]) {
+      const res = await claim(`vis-${visibility}`, t.ana.token, { visibility });
+      expect(res.status).toBe(201);
+      expect(((await res.json()) as SiteJson).visibility).toBe(visibility);
+    }
+    const res = await claim("vis-secret", t.ana.token, {
+      visibility: "secret",
+    });
+    expect(res.status).toBe(400);
+    expect(await code(res)).toBe("invalid_request");
+    expect(await t.registry.getSite("vis-secret")).toBeNull();
+  });
+
+  test("M2-VIS-003 claiming an owned private site with public keeps it private", async () => {
+    expect((await claim("vis-owned")).status).toBe(201);
+    const res = await claim("vis-owned", t.ana.token, { visibility: "public" });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as SiteJson).visibility).toBe("private");
+    expect((await t.registry.getSite("vis-owned"))?.visibility).toBe("private");
+  });
+
+  test("M1-NAME-010 a new site is private, has no live deploy and has the right URL", async () => {
     const site = (await (await claim("my-site")).json()) as SiteJson;
     expect(site).toEqual({
       name: "my-site",
       url: "http://my-site.apps.localhost:8080/",
-      visibility: "public",
+      visibility: "private",
       ownerId: t.ana.id,
       createdAt: t.clock().toISOString(),
       liveDeployId: null,

@@ -36,6 +36,7 @@ export async function world(env: Record<string, string> = {}): Promise<World> {
   const registry = createMemoryRegistry();
   const config = loadConfig({
     DROPSITE_UPLOAD_SECRET: "0123456789abcdef0123456789abcdef-cli",
+    DROPSITE_AUTH_SECRET: "fedcba9876543210fedcba9876543210-auth",
     ...env,
   });
   const storage = createMemoryStorage({ apiBaseUrl: config.apiBaseUrl });

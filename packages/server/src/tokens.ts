@@ -3,6 +3,17 @@ import { createHash, randomBytes } from "node:crypto";
 /** `ds_pat_` followed by 43 base64url characters (32 random bytes). */
 export const ACCESS_TOKEN_PATTERN = /^ds_pat_[A-Za-z0-9_-]{43}$/;
 
+/** `ds_cli_` followed by 43 base64url characters (spec/milestone-2/tokens-and-cli-login.md). */
+export const CLI_TOKEN_PATTERN = /^ds_cli_[A-Za-z0-9_-]{43}$/;
+
+/** Any account token: personal (`ds_pat_`) or CLI (`ds_cli_`). */
+export const ACCOUNT_TOKEN_PATTERN = /^ds_(?:pat|cli)_[A-Za-z0-9_-]{43}$/;
+
+/** Creates a new CLI token, issued at the end of the device flow. */
+export function generateCliToken(): string {
+  return `ds_cli_${randomBytes(32).toString("base64url")}`;
+}
+
 /** Creates a new personal access token (spec/milestone-1/authentication.md). */
 export function generateAccessToken(): string {
   return `ds_pat_${randomBytes(32).toString("base64url")}`;

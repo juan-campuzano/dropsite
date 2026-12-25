@@ -7,7 +7,7 @@ against [`spec/openapi.yaml`](../../spec/openapi.yaml), the edge, and the
 built CLI. Test titles start with the criterion ID.
 
 ```sh
-cd deploy/docker && cp .env.example .env   # set DROPSITE_UPLOAD_SECRET
+cd deploy/docker && cp .env.example .env   # set DROPSITE_UPLOAD_SECRET and DROPSITE_AUTH_SECRET
 docker compose up -d
 cd ../.. && sh deploy/docker/conformance.sh          # all profiles
 sh deploy/docker/conformance.sh default              # one profile

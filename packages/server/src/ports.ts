@@ -77,6 +77,8 @@ export interface SiteStorage {
 }
 
 export interface SiteRecord {
+  /** Id of this incarnation of the name (milestone 2): new on every claim. */
+  id: SiteId;
   name: SiteName;
   ownerId: string;
   visibility: "private" | "signed-in" | "public";
@@ -130,13 +132,15 @@ export type CreateUserResult =
  * and claimed again, the old deploys are kept (for the cooldown period) but
  * are no longer returned for that name.
  */
-export interface Registry {
+export interface Registry extends RegistryMilestone2 {
   /** Resolves when the registry is reachable; used by `GET /healthz`. */
   ping(): Promise<void>;
 
   /** Creates a user. Emails are compared case-insensitively. */
   createUser(user: User & { createdAt: string }): Promise<CreateUserResult>;
   findUserByEmail(email: string): Promise<User | null>;
+  /** Milestone 2 bridge until users move to `Auth`. */
+  getUser(id: string): Promise<User | null>;
   listUsers(): Promise<User[]>;
 
   createAccessToken(
@@ -212,14 +216,13 @@ export interface Registry {
 // ---------------------------------------------------------------------------
 // Milestone 2 (spec/milestone-2/).
 //
-// `Registry` and `SiteStorage` above are what milestone 1 code implements.
-// Milestone 2 changes them as follows, in the implementation issues, so that
-// milestone 1 code keeps compiling until then:
+// `Registry` extends `RegistryMilestone2`, and `SiteRecord` carries the site
+// incarnation id. Still to come in the implementation issues:
 //
-// - `Registry` gains every member of `RegistryMilestone2` and loses
-//   `createUser`, `findUserByEmail` and `listUsers` (users move to `Auth`).
-//   `findUserByTokenHash` becomes `findAccessToken`, and `SiteRecord` gains
-//   `id` (the site incarnation id).
+// - `Registry` loses `createUser`, `findUserByEmail`, `getUser`, `listUsers`,
+//   `createAccessToken`, `listAccessTokens`, `revokeAccessToken` and
+//   `findUserByTokenHash` (users move to `Auth`, tokens to the account token
+//   methods below).
 // - `SiteStorage` gains every member of `SiteStorageMilestone2`, and
 //   `acceptUpload` takes an `UploadTarget` instead of a deploy-only check:
 //   `acceptUpload?(uploadToken, body, isPending: (target: UploadTarget) => Promise<boolean>)`.

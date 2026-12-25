@@ -87,7 +87,7 @@ function parseClaim(body: unknown): {
   return { name, visibility };
 }
 
-/** `/sites` and `/sites/{site}` (spec/milestone-1/naming-and-ownership.md). */
+/** `/sites` and `/sites/{site}` (spec/milestone-1/naming-and-ownership.md, spec/milestone-2/visibility-and-access.md). */
 export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
   const { config, registry, storage, clock, logger, siteMutex, rateLimits } =
     deps;
@@ -113,13 +113,6 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
         { details: { name } },
       );
     }
-    if (visibility !== undefined && visibility !== "public") {
-      throw new ApiError(
-        "visibility_not_supported",
-        `Only public sites are supported for now; "${visibility}" arrives in a later version.`,
-        { details: { visibility } },
-      );
-    }
     if (isReservedName(name, config.extraReservedNames)) {
       throw new ApiError(
         "site_name_reserved",
@@ -133,7 +126,9 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     const result = await registry.claimSite(name, user.id, {
       now: clock(),
       maxSites: config.limits.maxSitesPerUser,
-      visibility: "public",
+      // New sites are private unless the claim says otherwise. Claiming a name
+      // one already owns returns the site unchanged (spec/milestone-2/visibility-and-access.md).
+      visibility: (visibility ?? "private") as SiteRecord["visibility"],
     });
     switch (result.kind) {
       case "created":

@@ -2,7 +2,11 @@ import { createHash, randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, describe, expect, test } from "vitest";
 import { describeRegistryContract } from "@dropsite/server/testing";
-import { createPostgresRegistry, type PostgresRegistry } from "../src/index.js";
+import {
+  MIGRATIONS,
+  createPostgresRegistry,
+  type PostgresRegistry,
+} from "../src/index.js";
 
 /**
  * Runs against the database in DATABASE_URL_TEST, each registry in its own
@@ -81,7 +85,9 @@ if (url) {
         "SELECT version FROM schema_migrations ORDER BY version",
       );
       await client.end();
-      expect(rows.map((r) => r.version)).toEqual([1]);
+      expect(rows.map((r) => r.version)).toEqual(
+        MIGRATIONS.map((m) => m.version),
+      );
     });
 
     test("M1-AUTH-006 the registry stores no column that equals the token", async () => {
@@ -127,6 +133,56 @@ if (url) {
       }
       await client.end();
       expect(scanned).toBeGreaterThan(0);
+    });
+
+    test("migration 2 keeps milestone 1 users, tokens and sites working", async () => {
+      const schema = `t_${randomBytes(6).toString("hex")}`;
+      schemas.push(schema);
+      const client = new pg.Client({ connectionString: url });
+      await client.connect();
+      await client.query(`CREATE SCHEMA ${schema}`);
+      await client.query(`SET search_path = ${schema}`);
+      await client.query(
+        "CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())",
+      );
+      await client.query(MIGRATIONS[0]!.sql);
+      await client.query(
+        "INSERT INTO schema_migrations (version, name) VALUES (1, 'registry')",
+      );
+      const tokenHash = createHash("sha256").update("old-token").digest("hex");
+      await client.query(
+        "INSERT INTO users (id, email, name, created_at) VALUES ('usr_old', 'old@example.com', 'Old', now())",
+      );
+      await client.query(
+        "INSERT INTO access_tokens (id, user_id, token_hash, created_at) VALUES ('tok_old', 'usr_old', $1, now())",
+        [tokenHash],
+      );
+      await client.query(
+        "INSERT INTO sites (name, owner_id, visibility, created_at) VALUES ('old-site', 'usr_old', 'public', now())",
+      );
+      await client.end();
+
+      const registry = createPostgresRegistry({
+        connectionString: url,
+        poolConfig: { options: `-c search_path=${schema}` },
+      });
+      opened.push(registry);
+      await registry.migrate();
+      const site = await registry.getSite("old-site");
+      expect(site).toMatchObject({ name: "old-site", visibility: "public" });
+      expect(site?.id).toMatch(/^site_[0-9a-f]{32}$/);
+      const token = await registry.findAccessToken(tokenHash, {
+        now: new Date(),
+        cliIdleDays: 90,
+      });
+      expect(token).toMatchObject({
+        id: "tok_old",
+        kind: "pat",
+        expiresAt: null,
+      });
+      expect(await registry.getUser("usr_old")).toMatchObject({
+        email: "old@example.com",
+      });
     });
   });
 } else {

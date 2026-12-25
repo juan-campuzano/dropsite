@@ -19,6 +19,28 @@ export interface Config {
   limits: Limits;
   /** Port the HTTP server listens on inside its container. */
   port: number;
+
+  // Milestone 2 (spec/milestone-2/docker.md).
+  /** Root secret for sessions, site sessions and site tokens. At least 32 bytes. */
+  authSecret: string;
+  /** Who can create an account. */
+  signup: "open" | "closed";
+  /** Who may claim sites. */
+  publishers: "approved" | "all";
+  /** OAuth providers the operator configured. */
+  oauth: {
+    github: OAuthClient | null;
+    google: OAuthClient | null;
+  };
+  /** Email delivery, when configured. */
+  mail: { smtpUrl: string; from: string } | null;
+  /** Port of the edge-check endpoint, only on the internal network. */
+  internalPort: number;
+}
+
+export interface OAuthClient {
+  clientId: string;
+  clientSecret: string;
 }
 
 export class ConfigError extends Error {
@@ -29,6 +51,7 @@ export class ConfigError extends Error {
 }
 
 export const MIN_UPLOAD_SECRET_BYTES = 32;
+export const MIN_AUTH_SECRET_BYTES = 32;
 export const PLACEHOLDER_PASSWORD = "change-me";
 
 /** Limit settings that operators can change, by environment variable. */
@@ -42,10 +65,79 @@ const LIMIT_SETTINGS: ReadonlyArray<[string, keyof Limits]> = [
   ["DROPSITE_RATE_CLAIMS_PER_HOUR", "claimsPerHour"],
   ["DROPSITE_RATE_DEPLOYS_PER_HOUR", "deploysPerHour"],
   ["DROPSITE_RATE_REQUESTS_PER_MINUTE", "requestsPerMinute"],
+  // Milestone 2 (spec/milestone-2/limits-and-errors.md).
+  ["DROPSITE_MAX_DOCUMENTS_PER_SITE", "maxDocumentsPerSite"],
+  ["DROPSITE_MAX_DOCUMENT_BYTES", "maxDocumentBytes"],
+  ["DROPSITE_MAX_COLLECTIONS_PER_SITE", "maxCollectionsPerSite"],
+  ["DROPSITE_MAX_UPLOAD_BYTES", "maxUploadBytes"],
+  ["DROPSITE_MAX_SITE_UPLOAD_BYTES", "maxSiteUploadBytes"],
+  ["DROPSITE_MAX_FILES_PER_SITE", "maxFilesPerSite"],
+  ["DROPSITE_MAX_INVITES_PER_SITE", "maxInvitesPerSite"],
+  ["DROPSITE_CLI_TOKEN_IDLE_DAYS", "cliTokenIdleDays"],
+  ["DROPSITE_SITE_TOKEN_SECONDS", "siteTokenSeconds"],
+  ["DROPSITE_SITE_SESSION_DAYS", "siteSessionDays"],
+  ["DROPSITE_EDGE_SESSION_SECONDS", "edgeSessionSeconds"],
+  ["DROPSITE_RATE_WRITES_PER_MINUTE", "writesPerMinute"],
+  ["DROPSITE_RATE_ANONYMOUS_PER_MINUTE", "anonymousReadsPerMinute"],
 ];
 
 /** Settings that may be 0 (for example a cooldown of 0 days in tests). */
 const ZERO_ALLOWED = new Set<keyof Limits>(["nameCooldownDays"]);
+
+function readChoice<T extends string>(
+  env: Env,
+  name: string,
+  choices: readonly T[],
+  fallback: T,
+): T {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  if (!(choices as readonly string[]).includes(raw)) {
+    throw new ConfigError(
+      `${name} must be one of ${choices.join(", ")}, got "${raw}".`,
+    );
+  }
+  return raw as T;
+}
+
+function readPair(
+  env: Env,
+  first: string,
+  second: string,
+): [string, string] | null {
+  const a = env[first]?.trim() ?? "";
+  const b = env[second]?.trim() ?? "";
+  if (a === "" && b === "") return null;
+  if (a === "")
+    throw new ConfigError(
+      `${first} is not set, but ${second} is. Set both or neither.`,
+    );
+  if (b === "")
+    throw new ConfigError(
+      `${second} is not set, but ${first} is. Set both or neither.`,
+    );
+  return [a, b];
+}
+
+function readAuthSecret(env: Env, uploadSecret: string): string {
+  const authSecret = env.DROPSITE_AUTH_SECRET ?? "";
+  if (authSecret === "") {
+    throw new ConfigError(
+      `DROPSITE_AUTH_SECRET is not set. Set it to a random value of at least ${MIN_AUTH_SECRET_BYTES} bytes, different from DROPSITE_UPLOAD_SECRET, for example with: openssl rand -base64 48`,
+    );
+  }
+  if (Buffer.byteLength(authSecret, "utf8") < MIN_AUTH_SECRET_BYTES) {
+    throw new ConfigError(
+      `DROPSITE_AUTH_SECRET is too short. It must be at least ${MIN_AUTH_SECRET_BYTES} bytes, for example from: openssl rand -base64 48`,
+    );
+  }
+  if (authSecret === uploadSecret) {
+    throw new ConfigError(
+      "DROPSITE_AUTH_SECRET must differ from DROPSITE_UPLOAD_SECRET. Generate a separate random value for it.",
+    );
+  }
+  return authSecret;
+}
 
 type Env = Record<string, string | undefined>;
 
@@ -137,6 +229,7 @@ export function loadConfig(env: Env = process.env): Config {
     );
   }
 
+  const authSecret = readAuthSecret(env, uploadSecret);
   const apiOrigin = readOrigin(env);
   const appsDomain = readAppsDomain(env);
   const databaseUrl = env.DATABASE_URL?.trim() || undefined;
@@ -167,6 +260,29 @@ export function loadConfig(env: Env = process.env): Config {
     );
   }
 
+  const github = readPair(
+    env,
+    "DROPSITE_GITHUB_CLIENT_ID",
+    "DROPSITE_GITHUB_CLIENT_SECRET",
+  );
+  const google = readPair(
+    env,
+    "DROPSITE_GOOGLE_CLIENT_ID",
+    "DROPSITE_GOOGLE_CLIENT_SECRET",
+  );
+  const smtp = readPair(env, "DROPSITE_SMTP_URL", "DROPSITE_MAIL_FROM");
+  if (smtp) {
+    try {
+      const url = new URL(smtp[0]);
+      if (url.protocol !== "smtp:" && url.protocol !== "smtps:")
+        throw new Error();
+    } catch {
+      throw new ConfigError(
+        `DROPSITE_SMTP_URL must be an smtp:// or smtps:// URL.`,
+      );
+    }
+  }
+
   const extraReservedNames = (env.DROPSITE_RESERVED_NAMES ?? "")
     .split(",")
     .map((name) => name.trim().toLowerCase())
@@ -181,5 +297,25 @@ export function loadConfig(env: Env = process.env): Config {
     extraReservedNames,
     limits,
     port: readInteger(env, "PORT", 3000, false),
+    authSecret,
+    signup: readChoice(
+      env,
+      "DROPSITE_SIGNUP",
+      ["open", "closed"] as const,
+      "open",
+    ),
+    publishers: readChoice(
+      env,
+      "DROPSITE_PUBLISHERS",
+      ["approved", "all"] as const,
+      "approved",
+    ),
+    oauth: { github: oauthClient(github), google: oauthClient(google) },
+    mail: smtp ? { smtpUrl: smtp[0], from: smtp[1] } : null,
+    internalPort: readInteger(env, "DROPSITE_INTERNAL_PORT", 3001, false),
   };
+}
+
+function oauthClient(pair: [string, string] | null): OAuthClient | null {
+  return pair ? { clientId: pair[0], clientSecret: pair[1] } : null;
 }

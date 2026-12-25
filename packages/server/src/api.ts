@@ -35,7 +35,12 @@ export function createApi(deps: ApiDependencies): ApiApp {
       ...(deps.extraHealthChecks ?? []),
     ],
     routes: (api) => {
-      api.use("*", bearerAuth(deps.registry, clock));
+      api.use(
+        "*",
+        bearerAuth(deps.registry, clock, {
+          cliIdleDays: deps.config.limits.cliTokenIdleDays,
+        }),
+      );
       uploadRoutes(api, {
         registry: deps.registry,
         storage: deps.storage,

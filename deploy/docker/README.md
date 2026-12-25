@@ -12,7 +12,8 @@ including how to build the CLI.
 ```sh
 cd deploy/docker
 cp .env.example .env
-# Edit .env: set DROPSITE_UPLOAD_SECRET (openssl rand -hex 32) and POSTGRES_PASSWORD.
+# Edit .env: set DROPSITE_UPLOAD_SECRET and DROPSITE_AUTH_SECRET (two different
+# values from openssl rand -hex 32) and POSTGRES_PASSWORD.
 docker compose up -d
 docker compose exec server dropsite-server users create --email you@example.com --name You
 docker compose exec server dropsite-server tokens create --email you@example.com --label laptop

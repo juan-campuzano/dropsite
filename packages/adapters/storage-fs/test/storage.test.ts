@@ -535,7 +535,10 @@ describe("removal", () => {
 describe("upload endpoint over the API", () => {
   let registry: Registry;
   let app: ReturnType<typeof createApi>;
-  const config = loadConfig({ DROPSITE_UPLOAD_SECRET: SECRET });
+  const config = loadConfig({
+    DROPSITE_UPLOAD_SECRET: SECRET,
+    DROPSITE_AUTH_SECRET: "fedcba9876543210fedcba9876543210-auth",
+  });
 
   beforeEach(async () => {
     registry = createMemoryRegistry();
@@ -645,7 +648,10 @@ describe("upload endpoint over the API", () => {
 describe("the full deploy protocol over the API with storage-fs", () => {
   test("M1-DEPLOY-001 create, upload and finalize serve both files from disk", async () => {
     const registry = createMemoryRegistry();
-    const config = loadConfig({ DROPSITE_UPLOAD_SECRET: SECRET });
+    const config = loadConfig({
+      DROPSITE_UPLOAD_SECRET: SECRET,
+      DROPSITE_AUTH_SECRET: "fedcba9876543210fedcba9876543210-auth",
+    });
     await registry.createUser({
       id: "usr_ana",
       name: "Ana",
