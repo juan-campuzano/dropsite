@@ -1,4 +1,5 @@
 import type { ApiApp } from "../app.js";
+import { discardBody } from "../body.js";
 import { ApiError } from "../errors.js";
 import type { Registry, SiteStorage } from "../ports.js";
 
@@ -30,7 +31,15 @@ export function uploadRoutes(
       new ReadableStream<Uint8Array>({
         start: (controller) => controller.close(),
       });
-    await storage.acceptUpload(c.req.param("token"), body, isDeployPending);
+    try {
+      await storage.acceptUpload(c.req.param("token"), body, isDeployPending);
+    } catch (error) {
+      // A refused upload leaves its body unread past the point of refusal
+      // (the adapter releases it): drop the rest so the connection stays
+      // usable behind a reverse proxy.
+      discardBody(body);
+      throw error;
+    }
     return c.body(null, 204);
   });
 }

@@ -70,14 +70,12 @@ export function createMemoryStorage(options: {
     async acceptUpload(uploadToken, body, isDeployPending) {
       const claims = tokens.get(uploadToken);
       if (!claims || clock().getTime() >= claims.expiresAt.getTime()) {
-        await body.cancel().catch(() => {});
         throw new ApiError(
           "invalid_upload_token",
           "The upload URL is not valid or has expired.",
         );
       }
       if (!(await isDeployPending(claims.site, claims.deployId))) {
-        await body.cancel().catch(() => {});
         throw new ApiError(
           "upload_expired",
           "The deploy is no longer pending.",
@@ -91,7 +89,7 @@ export function createMemoryStorage(options: {
         if (done) break;
         length += value.byteLength;
         if (length > claims.size) {
-          await reader.cancel().catch(() => {});
+          reader.releaseLock();
           throw new ApiError(
             "size_mismatch",
             "The upload is longer than expected.",

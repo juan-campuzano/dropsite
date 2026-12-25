@@ -148,7 +148,10 @@ describe("API skeleton", () => {
     });
     expect(streamed.status).toBe(413);
     await expectErrorShape(streamed, "payload_too_large");
-    expect(sent).toBeLessThanOrEqual(4 * MiB + 2 * 64 * 1024);
+    // The rest of the body is dropped in the background, so the connection
+    // can be reused behind a reverse proxy.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent).toBeGreaterThan(6 * MiB);
   });
 
   test("a body of exactly 4 MiB is accepted", async () => {
