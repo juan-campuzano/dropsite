@@ -3,12 +3,14 @@
 The dropsite contract. The SDK, CLI, Dart client and every server adapter
 follow it, and a conformance suite tests each deployment against it.
 
-| Path                           | What it is                                                          |
-| ------------------------------ | ------------------------------------------------------------------- |
-| [`openapi.yaml`](openapi.yaml) | The HTTP API. Each operation is tagged with `x-dropsite-milestone`. |
-| [`milestone-1/`](milestone-1/) | Milestone 1: naming, deploys, edge rules, CLI, limits, acceptance.  |
+| Path                           | What it is                                                                  |
+| ------------------------------ | --------------------------------------------------------------------------- |
+| [`openapi.yaml`](openapi.yaml) | The HTTP API. Each operation is tagged with `x-dropsite-milestone`.         |
+| [`milestone-1/`](milestone-1/) | Milestone 1: naming, deploys, edge rules, CLI, limits, acceptance.          |
+| [`milestone-2/`](milestone-2/) | Milestone 2: accounts, tokens, private sites, site sign-in, db, files, SDK. |
 
-Status: milestone 1 spec is a draft for review. See
+Status: milestone 1 is implemented. The milestone 2 spec is a draft for
+review. See
 [docs/roadmap.md](../docs/roadmap.md) for the milestone plan.
 
 ## Working with the spec
