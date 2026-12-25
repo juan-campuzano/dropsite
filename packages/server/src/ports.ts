@@ -52,7 +52,9 @@ export interface SiteStorage {
   /**
    * Only for adapters whose signed URLs point at the API
    * (`PUT /uploads/{uploadToken}`), such as storage-fs. Verifies the token,
-   * streams the body to staging and checks size and hash.
+   * streams the body to staging and checks size and hash. On a refusal it
+   * stops reading and leaves the body unlocked (no cancel); the API drops the
+   * rest so the connection can be reused.
    */
   acceptUpload?(
     uploadToken: string,

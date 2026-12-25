@@ -1,0 +1,36 @@
+import { describe } from "vitest";
+import { config } from "./config.js";
+
+/**
+ * Criteria that need non-default settings run against a deployment started
+ * with that profile's settings. run-conformance.sh starts the server once per
+ * profile and runs the suite with CONFORMANCE_PROFILE set.
+ */
+export const PROFILES = {
+  default: { DROPSITE_RESERVED_NAMES: "medium" },
+  tight: {
+    DROPSITE_RESERVED_NAMES: "medium",
+    DROPSITE_NAME_COOLDOWN_DAYS: "0",
+    DROPSITE_DEPLOY_TTL_SECONDS: "5",
+    DROPSITE_RATE_DEPLOYS_PER_HOUR: "3",
+    DROPSITE_RATE_CLAIMS_PER_HOUR: "2",
+    DROPSITE_MAX_FILE_BYTES: "1024",
+  },
+  // M1-NAME-008 and M1-OWN-006 make 21 claims in an hour, over the default
+  // claim rate limit of 20; the criteria run with this raised limit.
+  "many-claims": {
+    DROPSITE_RESERVED_NAMES: "medium",
+    DROPSITE_RATE_CLAIMS_PER_HOUR: "100",
+  },
+} as const satisfies Record<string, Record<string, string>>;
+
+export type Profile = keyof typeof PROFILES;
+
+/** A describe block that runs only when the deployment has `profile`'s settings. */
+export function describeProfile(
+  profile: Profile,
+  name: string,
+  fn: () => void,
+): void {
+  describe.runIf(config.profile === profile)(`[${profile}] ${name}`, fn);
+}
