@@ -1,8 +1,8 @@
 # Security policy
 
 dropsite hosts untrusted sites next to each other, so isolation is a core
-concern. The threat model (separate domain for public sites, per-site consent
-and tokens, row-level isolation, quotas) will be documented in `docs/security.md`.
+concern. What milestone 1 protects, and its threat model, are in
+[docs/security.md](docs/security.md).
 
 ## Reporting a vulnerability
 
