@@ -101,50 +101,104 @@ export type ClaimResult =
   | { kind: "cooldown" }
   | { kind: "limit_reached" };
 
+/** An access token as stored: never the token itself, only its SHA-256. */
+export interface AccessTokenRecord {
+  id: string;
+  userId: string;
+  /** Lowercase hex SHA-256 of the token. */
+  tokenHash: string;
+  label: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+export type CreateUserResult =
+  { kind: "created"; user: User } | { kind: "email_taken" };
+
 /**
  * Control-plane records: users, access tokens, sites, deploys and rate-limit
- * counters (milestone 1). Implemented by db-postgres for the Docker setup.
+ * counters (milestone 1). Implemented by db-postgres for the Docker setup and
+ * by the in-memory registry in `@dropsite/server/testing` for unit tests.
  * Every method that changes state is atomic.
+ *
+ * Deploy records belong to one incarnation of a site: when a name is deleted
+ * and claimed again, the old deploys are kept (for the cooldown period) but
+ * are no longer returned for that name.
  */
 export interface Registry {
-  findUserByTokenHash(tokenHash: string): Promise<User | null>;
+  /** Resolves when the registry is reachable; used by `GET /healthz`. */
+  ping(): Promise<void>;
+
+  /** Creates a user. Emails are compared case-insensitively. */
+  createUser(user: User & { createdAt: string }): Promise<CreateUserResult>;
+  findUserByEmail(email: string): Promise<User | null>;
+  listUsers(): Promise<User[]>;
+
+  createAccessToken(
+    token: Omit<AccessTokenRecord, "lastUsedAt" | "revokedAt">,
+  ): Promise<void>;
+  listAccessTokens(userId: string): Promise<AccessTokenRecord[]>;
+  /** Returns false when no token has that id. Revoking twice keeps the first date. */
+  revokeAccessToken(id: string, opts: { now: Date }): Promise<boolean>;
+  /**
+   * The user of an unrevoked token, or null. Records the use in `lastUsedAt`
+   * (implementations MAY skip the write when the last use is recent).
+   */
+  findUserByTokenHash(
+    tokenHash: string,
+    opts: { now: Date },
+  ): Promise<User | null>;
 
   getSite(name: SiteName): Promise<SiteRecord | null>;
+  /** Sites owned by `ownerId`, sorted by name. */
   listSitesByOwner(ownerId: string): Promise<SiteRecord[]>;
-  /** Race-safe claim backed by a unique constraint; applies cooldown and site limit. */
+  /**
+   * Race-safe claim backed by a unique constraint. Checks, in order: the name
+   * is already the caller's (`existing`), someone else's (`taken`), in another
+   * user's cooldown (`cooldown`), the caller's site limit (`limit_reached`).
+   */
   claimSite(
     name: SiteName,
     ownerId: string,
-    opts: { now: Date; maxSites: number },
+    opts: { now: Date; maxSites: number; visibility: SiteRecord["visibility"] },
   ): Promise<ClaimResult>;
-  /** Removes the site, expires its pending deploy and starts the name cooldown. */
+  /**
+   * Removes the site, expires its pending deploys and starts the name
+   * cooldown. Returns false when the site does not exist.
+   */
   deleteSite(
     name: SiteName,
     opts: { now: Date; cooldownUntil: Date },
-  ): Promise<void>;
+  ): Promise<boolean>;
 
-  /** Creates a pending deploy and marks any other pending deploy of the site superseded. */
+  /**
+   * Creates a pending deploy and marks any other pending deploy of the site
+   * superseded, in one step. Returns null when the site does not exist.
+   */
   createDeploy(record: Omit<DeployRecord, "status" | "finalizedAt">): Promise<{
     deploy: DeployRecord;
     superseded: string[];
-  }>;
+  } | null>;
   getDeploy(site: SiteName, id: string): Promise<DeployRecord | null>;
+  /** Newest first. `nextCursor` is opaque and absent on the last page. */
   listDeploys(
     site: SiteName,
     page: { limit: number; cursor?: string },
   ): Promise<{ deploys: DeployRecord[]; nextCursor?: string }>;
   /**
    * Marks a pending, unexpired deploy finalized and makes it the site's live
-   * deploy. Returns the deploy as it is after the call; a concurrent second
-   * call sees it already finalized.
+   * deploy. A pending deploy whose `expiresAt` has passed becomes `expired`.
+   * Returns the deploy as it is after the call (a concurrent second call sees
+   * it already finalized), or null when the site has no such deploy.
    */
   finalizeDeploy(
     site: SiteName,
     id: string,
     opts: { now: Date },
-  ): Promise<DeployRecord>;
+  ): Promise<DeployRecord | null>;
 
-  /** Counts one hit for `key` in the window and returns the count so far. */
+  /** Counts one hit for `key` in the fixed window containing `now` and returns the count so far. */
   hitRateLimit(
     key: string,
     opts: { now: Date; windowSeconds: number },
