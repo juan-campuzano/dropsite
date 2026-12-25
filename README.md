@@ -81,13 +81,13 @@ docs/
 
 ## Roadmap
 
-1. Hosting on wildcard subdomains + `deploy` + private sites.
-2. `db` with row-level isolation and `auth.user()`.
-3. `ai` with quotas.
-4. `realtime` and `files`.
-5. Skills, `init` and examples.
-6. Mobile app: zip upload and site management first, then GitHub and AI sites.
-7. Docker self-host adapter working end to end, documented first.
+dropsite is built spec first: each milestone starts with a written spec, and
+code is tested against its acceptance criteria. See [docs/roadmap.md](docs/roadmap.md).
+
+1. Deploy a folder to a subdomain, end to end, with Docker ([spec](spec/milestone-1/)).
+2. Sign-in, private sites, and `db`, `files` and `auth` in the SDK.
+3. AWS adapter running the same contract on a real wildcard domain.
+4. AI proxy, realtime channels and the mobile app.
 
 ## Contributing
 
