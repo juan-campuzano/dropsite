@@ -9,6 +9,7 @@ import { createRateLimiter } from "./rate-limit.js";
 import { deployRoutes } from "./routes/deploys.js";
 import { meRoutes } from "./routes/me.js";
 import { siteRoutes } from "./routes/sites.js";
+import { tokenRoutes } from "./routes/tokens.js";
 import { uploadRoutes } from "./routes/uploads.js";
 
 export interface ApiDependencies {
@@ -42,6 +43,8 @@ export function createApi(deps: ApiDependencies): ApiApp {
       platformRoutes(app, {
         config: deps.config,
         auth: deps.auth,
+        registry: deps.registry,
+        clock,
         rateLimits,
       }),
     routes: (api) => {
@@ -57,6 +60,13 @@ export function createApi(deps: ApiDependencies): ApiApp {
         clock,
       });
       meRoutes(api, rateLimits, deps.config);
+      tokenRoutes(api, {
+        config: deps.config,
+        registry: deps.registry,
+        auth: deps.auth,
+        clock,
+        rateLimits,
+      });
       const routeDeps = {
         config: deps.config,
         registry: deps.registry,
