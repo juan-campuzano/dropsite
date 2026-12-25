@@ -5,6 +5,7 @@ import { silentLogger, type Logger } from "./logger.js";
 import type { Registry, SiteStorage } from "./ports.js";
 import { meRoutes } from "./routes/me.js";
 import { siteRoutes } from "./routes/sites.js";
+import { uploadRoutes } from "./routes/uploads.js";
 
 export interface ApiDependencies {
   config: Config;
@@ -30,6 +31,11 @@ export function createApi(deps: ApiDependencies): ApiApp {
     ],
     routes: (api) => {
       api.use("*", bearerAuth(deps.registry, clock));
+      uploadRoutes(api, {
+        registry: deps.registry,
+        storage: deps.storage,
+        clock,
+      });
       meRoutes(api);
       siteRoutes(api, {
         config: deps.config,

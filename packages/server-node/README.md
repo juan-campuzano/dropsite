@@ -1,7 +1,8 @@
 # packages/server-node
 
 `dropsite-server` for Node.js: the API from `@dropsite/server` wired to the
-Postgres registry, plus the operator's admin commands. The Docker image runs
+Postgres registry and the file-system storage, plus the operator's admin
+commands. The Docker image runs
 this package.
 
 ```sh
@@ -23,5 +24,6 @@ pnpm --filter @dropsite/server-node start tokens create --email ana@example.com 
 | `tokens revoke <token-id>`            | Revokes a token.                                      |
 
 Admin commands need only `DATABASE_URL`. `serve` also needs
-`DROPSITE_UPLOAD_SECRET` and refuses to start without it. Exit codes: 0
+`DROPSITE_UPLOAD_SECRET` and refuses to start without it. Site files live in
+`DROPSITE_SITES_DIR` (default `/srv/sites`), the folder the edge serves. Exit codes: 0
 success, 1 failure, 2 usage error.

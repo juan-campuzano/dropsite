@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@dropsite/adapter-db-postgres": "workspace:*",
+    "@dropsite/adapter-storage-fs": "workspace:*",
     "@dropsite/server": "workspace:*",
     "@hono/node-server": "^1.19.20"
   },

@@ -2,11 +2,19 @@
   "name": "@dropsite/adapter-storage-fs",
   "version": "0.0.0",
   "private": true,
-  "description": "dropsite SiteStorage adapter for the local file system (placeholder).",
+  "description": "dropsite SiteStorage adapter for the local file system: signed uploads, staging and atomic switch.",
   "license": "MIT",
   "type": "module",
   "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
     "@dropsite/server": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "vitest": "^4.1.12"
   }
 }
