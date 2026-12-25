@@ -5,5 +5,19 @@
   "description": "Hono API core: routes, quotas, per-site tokens and adapter interfaces.",
   "license": "MIT",
   "type": "module",
-  "main": "src/index.ts"
+  "main": "src/index.ts",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.20",
+    "hono": "^4.13.28"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "tsx": "^4.23.16",
+    "vitest": "^4.1.12"
+  }
 }

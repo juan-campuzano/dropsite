@@ -17,7 +17,13 @@ Requirements:
 pnpm install
 pnpm lint          # ESLint for all TypeScript packages
 pnpm lint:spec     # lint spec/openapi.yaml
+pnpm typecheck     # tsc --noEmit in every package that has a typecheck script
+pnpm test          # Vitest in every package that has tests
 ```
+
+Tests that cover an acceptance criterion start their title with its ID, for
+example `test("M1-LIMIT-004 a request body over 4 MiB ...")`. See
+[spec/milestone-1/acceptance.md](spec/milestone-1/acceptance.md).
 
 Dart and Flutter:
 

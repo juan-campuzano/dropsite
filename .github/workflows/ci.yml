@@ -1,4 +1,4 @@
-name: Lint
+name: CI
 
 on:
   push:
@@ -17,14 +17,25 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          # No pnpm-lock.yaml yet; turn caching back on once it is committed.
-          package-manager-cache: false
-      # Switch to --frozen-lockfile once pnpm-lock.yaml is committed.
-      - run: pnpm install --no-frozen-lockfile
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - run: pnpm typecheck
       - run: pnpm lint:spec
         env:
           REDOCLY_TELEMETRY: "off"
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
 
   dart:
     runs-on: ubuntu-latest
