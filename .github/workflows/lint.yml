@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          # No pnpm-lock.yaml yet; turn caching back on once it is committed.
+          package-manager-cache: false
       # Switch to --frozen-lockfile once pnpm-lock.yaml is committed.
       - run: pnpm install --no-frozen-lockfile
       - run: pnpm lint
