@@ -1,0 +1,12 @@
+{
+  "name": "dropsite",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The dropsite CLI: login, init, deploy, ls, rm.",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "bin": {
+    "dropsite": "src/index.ts"
+  }
+}

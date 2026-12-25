@@ -1,0 +1,16 @@
+name: dropsite_mobile
+description: Deploy and manage dropsite sites from your phone.
+version: 0.0.1+1
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  dropsite_client:
+    path: ../../packages/client-dart
+
+flutter:
+  uses-material-design: true

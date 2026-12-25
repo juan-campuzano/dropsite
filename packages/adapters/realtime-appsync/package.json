@@ -1,0 +1,12 @@
+{
+  "name": "@dropsite/adapter-realtime-appsync",
+  "version": "0.0.0",
+  "private": true,
+  "description": "dropsite Realtime adapter for AWS AppSync Events (placeholder).",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@dropsite/server": "workspace:*"
+  }
+}

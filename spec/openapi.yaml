@@ -1,0 +1,245 @@
+openapi: 3.1.0
+info:
+  title: dropsite API
+  version: 0.0.0
+  summary: The contract shared by the SDK, the CLI, the mobile app and every server adapter.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://api.example.com
+    description: Replace with your own API host.
+tags:
+  - name: sites
+  - name: deploys
+  - name: db
+  - name: files
+  - name: ai
+  - name: auth
+security:
+  - bearerAuth: []
+paths:
+  /sites:
+    get:
+      tags: [sites]
+      operationId: listSites
+      summary: List the sites owned by the caller.
+      responses:
+        "200":
+          description: Sites owned by the caller.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Site"
+    post:
+      tags: [sites]
+      operationId: claimSite
+      summary: Claim a site name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  $ref: "#/components/schemas/SiteName"
+                visibility:
+                  $ref: "#/components/schemas/Visibility"
+      responses:
+        "201":
+          description: Site claimed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Site"
+        "409":
+          $ref: "#/components/responses/Error"
+  /sites/{site}:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+    delete:
+      tags: [sites]
+      operationId: deleteSite
+      summary: Delete a site and its files.
+      responses:
+        "204":
+          description: Deleted.
+  /sites/{site}/deploys:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+    post:
+      tags: [deploys]
+      operationId: createDeploy
+      summary: Start a deploy from a file manifest; returns signed upload URLs for changed files only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: object
+                    required: [path, hash, size]
+                    properties:
+                      path: { type: string }
+                      hash: { type: string, description: SHA-256 of the file. }
+                      size: { type: integer, minimum: 0 }
+      responses:
+        "201":
+          description: Deploy created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deploy"
+  /sites/{site}/collections/{collection}:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+      - name: collection
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [db]
+      operationId: listDocuments
+      responses:
+        "200":
+          description: Documents in the collection.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Document"
+    post:
+      tags: [db]
+      operationId: createDocument
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+  /sites/{site}/files:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+    post:
+      tags: [files]
+      operationId: signFileUpload
+      summary: Get a signed URL to upload a user file.
+      responses:
+        "201":
+          description: Signed upload.
+  /sites/{site}/ai/chat:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+    post:
+      tags: [ai]
+      operationId: aiChat
+      summary: Streaming chat completion, subject to the caller's daily quota.
+      responses:
+        "200":
+          description: Server-sent events stream.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "429":
+          $ref: "#/components/responses/Error"
+  /me:
+    get:
+      tags: [auth]
+      operationId: getCurrentUser
+      responses:
+        "200":
+          description: The signed-in user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: A per-site token (SDK) or a CLI / mobile token.
+  parameters:
+    Site:
+      name: site
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/SiteName"
+  responses:
+    Error:
+      description: Error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    SiteName:
+      type: string
+      pattern: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+    Visibility:
+      type: string
+      enum: [private, signed-in, public]
+      default: private
+    Site:
+      type: object
+      required: [name, visibility, url]
+      properties:
+        name: { $ref: "#/components/schemas/SiteName" }
+        visibility: { $ref: "#/components/schemas/Visibility" }
+        url: { type: string, format: uri }
+        createdAt: { type: string, format: date-time }
+    Deploy:
+      type: object
+      required: [id, uploads]
+      properties:
+        id: { type: string }
+        uploads:
+          type: array
+          items:
+            type: object
+            required: [path, url]
+            properties:
+              path: { type: string }
+              url: { type: string, format: uri }
+    Document:
+      type: object
+      required: [id, collection, data]
+      properties:
+        id: { type: string }
+        collection: { type: string }
+        data: { type: object }
+        ownerId: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    User:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string, format: email }
+        image: { type: string, format: uri }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }

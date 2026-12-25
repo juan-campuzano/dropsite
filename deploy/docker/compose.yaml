@@ -1,0 +1,23 @@
+# Self-host with Docker (placeholder, not runnable yet).
+# Goal: `docker compose up` with a wildcard domain works in minutes.
+services:
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - sites:/srv/sites
+  # server: the dropsite API built from packages/server (image not published yet)
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: dropsite
+      POSTGRES_USER: dropsite
+      POSTGRES_PASSWORD: change-me
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  sites:
+  pgdata:

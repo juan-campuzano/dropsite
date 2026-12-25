@@ -1,0 +1,6 @@
+# Placeholder: serve <name>.example.com from /srv/sites/<name>.
+# Wildcard certificates need a DNS challenge provider; see docs once ready.
+*.example.com {
+	root * /srv/sites/{labels.2}
+	file_server
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@dropsite/adapter-ai-bedrock",
+  "version": "0.0.0",
+  "private": true,
+  "description": "dropsite AI adapter for Amazon Bedrock (placeholder).",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@dropsite/server": "workspace:*"
+  }
+}

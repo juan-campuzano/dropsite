@@ -1,0 +1,9 @@
+{
+  "name": "@dropsite/edge",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Edge function that maps a subdomain to its site folder.",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts"
+}

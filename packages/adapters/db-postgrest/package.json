@@ -1,0 +1,12 @@
+{
+  "name": "@dropsite/adapter-db-postgrest",
+  "version": "0.0.0",
+  "private": true,
+  "description": "dropsite Database adapter for a PostgREST-compatible Data API (placeholder).",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@dropsite/server": "workspace:*"
+  }
+}

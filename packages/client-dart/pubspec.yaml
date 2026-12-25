@@ -1,0 +1,8 @@
+name: dropsite_client
+description: Dart client for the dropsite API, generated from spec/openapi.yaml.
+version: 0.0.1
+publish_to: none
+repository: https://github.com/juan-campuzano/dropsite
+
+environment:
+  sdk: ^3.5.0

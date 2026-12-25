@@ -1,0 +1,12 @@
+{
+  "name": "@dropsite/adapter-storage-fs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "dropsite SiteStorage adapter for the local file system (placeholder).",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@dropsite/server": "workspace:*"
+  }
+}

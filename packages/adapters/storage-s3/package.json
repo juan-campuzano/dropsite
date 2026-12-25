@@ -1,0 +1,12 @@
+{
+  "name": "@dropsite/adapter-storage-s3",
+  "version": "0.0.0",
+  "private": true,
+  "description": "dropsite SiteStorage adapter for Amazon S3 (placeholder).",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@dropsite/server": "workspace:*"
+  }
+}
