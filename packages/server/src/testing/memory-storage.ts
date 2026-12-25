@@ -13,6 +13,8 @@ export interface MemoryStorage extends SiteStorage {
   /** The bytes served at `path` of the site's live version, or undefined. */
   readFile(site: string, path: string): Uint8Array | undefined;
   liveDeployId(site: string): string | null;
+  /** Whether the edge would serve the site as public (the storage-fs marker). */
+  isPublic(site: string): boolean;
 }
 
 /**
@@ -25,6 +27,7 @@ export function createMemoryStorage(options: {
 }): MemoryStorage {
   const clock = options.clock ?? (() => new Date());
   const sites = new Map<string, SiteState>();
+  const publicSites = new Set<string>();
   const tokens = new Map<
     string,
     {
@@ -144,6 +147,16 @@ export function createMemoryStorage(options: {
 
     async removeSite(site) {
       sites.delete(site);
+      publicSites.delete(site);
+    },
+
+    async setVisibility(site, visibility) {
+      if (visibility === "public") publicSites.add(site);
+      else publicSites.delete(site);
+    },
+
+    isPublic(site) {
+      return publicSites.has(site);
     },
 
     readFile(site, path) {

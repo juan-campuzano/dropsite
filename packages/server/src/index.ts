@@ -16,3 +16,4 @@ export * from "./names.js";
 export * from "./paths.js";
 export * from "./manifest.js";
 export * from "./mutex.js";
+export * from "./access.js";

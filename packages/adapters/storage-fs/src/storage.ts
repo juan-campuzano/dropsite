@@ -64,6 +64,7 @@ async function exists(p: string): Promise<boolean> {
  * <root>/<site>/manifests/<deployId>.json         the version's file list
  * <root>/<site>/staging/<deployId>/<hash>         uploads of a pending deploy
  * <root>/<site>/blobs/<hash>                      content-addressed store
+ * <root>/<site>/public                            empty marker, only while the site is public
  * <root>/.trash/                                  deleted sites, removed in the background
  * ```
  */
@@ -369,6 +370,23 @@ export function createStorageFsAdapter(options: StorageFsOptions): StorageFs {
         // One rename makes the whole site disappear for the edge at once.
         await fs.rename(dir, doomed);
         track(fs.rm(doomed, { recursive: true, force: true }));
+      }),
+
+    setVisibility: (site, visibility) =>
+      withSiteLock(site, async () => {
+        const dir = siteDir(site);
+        const marker = path.join(dir, "public");
+        if (visibility !== "public") {
+          // One unlink: the edge stops serving the site without a check.
+          await fs.rm(marker, { force: true });
+          return;
+        }
+        if (await exists(marker)) return;
+        await fs.mkdir(dir, { recursive: true });
+        const temp = path.join(dir, `.public-${tmpName()}`);
+        await fs.writeFile(temp, "");
+        // One rename: the marker appears complete or not at all.
+        await fs.rename(temp, marker);
       }),
 
     collectGarbage,

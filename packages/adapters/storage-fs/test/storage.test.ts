@@ -744,3 +744,53 @@ describe("the full deploy protocol over the API with storage-fs", () => {
     expect(await served("my-site", "app.js")).toBe("console.log(1)");
   });
 });
+
+describe("visibility marker (spec/milestone-2/docker.md)", () => {
+  const marker = (site: string) => path.join(root, site, "public");
+  const exists = (p: string) =>
+    fs.stat(p).then(
+      () => true,
+      () => false,
+    );
+
+  test("M2-FS-001 setVisibility creates the public marker and removes it again", async () => {
+    await deploy("my-site", "dep_1", [file("index.html", "hi")]);
+    await storage.setVisibility("my-site", "public");
+    const stat = await fs.stat(marker("my-site"));
+    expect(stat.isFile()).toBe(true);
+    expect(stat.size).toBe(0);
+    // No temporary file is left next to it: the marker came from one rename.
+    expect(
+      (await fs.readdir(path.join(root, "my-site"))).filter((n) =>
+        n.startsWith(".public-"),
+      ),
+    ).toEqual([]);
+    await storage.setVisibility("my-site", "public");
+    expect(await exists(marker("my-site"))).toBe(true);
+
+    await storage.setVisibility("my-site", "private");
+    expect(await exists(marker("my-site"))).toBe(false);
+    await storage.setVisibility("my-site", "signed-in");
+    expect(await exists(marker("my-site"))).toBe(false);
+    expect(await served("my-site", "index.html")).toBe("hi");
+  });
+
+  test("setVisibility works before the first deploy and survives activation and garbage collection", async () => {
+    await storage.setVisibility("new-site", "public");
+    expect(await exists(marker("new-site"))).toBe(true);
+    await deploy("new-site", "dep_1", [file("index.html", "one")]);
+    await deploy("new-site", "dep_2", [file("index.html", "two")]);
+    await storage.collectGarbage("new-site");
+    expect(await exists(marker("new-site"))).toBe(true);
+  });
+
+  test("M2-FS-004 removeSite removes the marker with the rest of the site", async () => {
+    await deploy("my-site", "dep_1", [file("index.html", "hi")]);
+    await storage.setVisibility("my-site", "public");
+    await storage.removeSite("my-site");
+    await storage.idle();
+    expect(await exists(path.join(root, "my-site"))).toBe(false);
+    expect(await exists(path.join(root, ".trash"))).toBe(true);
+    expect(await fs.readdir(path.join(root, ".trash"))).toEqual([]);
+  });
+});

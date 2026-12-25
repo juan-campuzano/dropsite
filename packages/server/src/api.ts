@@ -6,6 +6,7 @@ import type { Auth, Registry, SiteStorage } from "./ports.js";
 import { platformRoutes } from "./routes/platform.js";
 import { createKeyedMutex } from "./mutex.js";
 import { createRateLimiter } from "./rate-limit.js";
+import { accessRoutes } from "./routes/access.js";
 import { deployRoutes } from "./routes/deploys.js";
 import { meRoutes } from "./routes/me.js";
 import { siteRoutes } from "./routes/sites.js";
@@ -78,6 +79,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
       };
       siteRoutes(api, routeDeps);
       deployRoutes(api, routeDeps);
+      accessRoutes(api, routeDeps);
     },
   });
 }

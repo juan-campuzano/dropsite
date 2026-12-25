@@ -74,6 +74,12 @@ export interface SiteStorage {
   discardStaging(site: SiteName, deployId: string): Promise<void>;
   /** Stops serving the site at once and removes its files. */
   removeSite(site: SiteName): Promise<void>;
+  /**
+   * Makes the edge serve the site with this visibility (milestone 2).
+   * Resolves only once the edge will use it (storage-fs: the `public`
+   * marker, created with one rename or removed with one unlink).
+   */
+  setVisibility(site: SiteName, visibility: Visibility): Promise<void>;
 }
 
 export interface SiteRecord {
@@ -378,11 +384,6 @@ export interface StoredFile {
 }
 
 export interface SiteStorageMilestone2 {
-  /**
-   * Makes the edge serve the site with this visibility. Resolves only once the
-   * edge will use it (storage-fs: the `public` marker, renamed atomically).
-   */
-  setVisibility(site: SiteName, visibility: Visibility): Promise<void>;
   /** A URL the client can PUT a user file's content to. */
   signFileUpload(
     site: SiteName,
