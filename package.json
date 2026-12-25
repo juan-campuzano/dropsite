@@ -12,7 +12,9 @@
     "lint": "eslint .",
     "lint:spec": "redocly lint spec/openapi.yaml",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
