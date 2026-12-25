@@ -102,9 +102,6 @@ importers:
 
   packages/server:
     dependencies:
-      '@hono/node-server':
-        specifier: ^1.19.20
-        version: 1.19.20(hono@4.13.28)
       hono:
         specifier: ^4.13.28
         version: 4.13.28
@@ -112,6 +109,31 @@ importers:
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(tsx@4.23.16))
+
+  packages/server-node:
+    dependencies:
+      '@dropsite/adapter-db-postgres':
+        specifier: workspace:*
+        version: link:../adapters/db-postgres
+      '@dropsite/server':
+        specifier: workspace:*
+        version: link:../server
+      '@hono/node-server':
+        specifier: ^1.19.20
+        version: 1.19.20(hono@4.13.28)
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
       tsx:
         specifier: ^4.23.16
         version: 4.23.16
