@@ -7,6 +7,7 @@ import type { KeyedMutex } from "../mutex.js";
 import type { RateLimiter } from "../rate-limit.js";
 import { isReservedName, isValidSiteName, siteUrl } from "../names.js";
 import type { Registry, SiteRecord, SiteStorage } from "../ports.js";
+import { canPublish } from "./me.js";
 
 export interface SitesDependencies {
   config: Config;
@@ -101,6 +102,12 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
   api.post("/sites", async (c) => {
     const user = c.get("user");
     await rateLimits.request(c);
+    if (!canPublish(user, config)) {
+      throw new ApiError(
+        "publishing_not_allowed",
+        "Your account may not claim sites. Ask the operator of this instance to allow you to publish.",
+      );
+    }
     await rateLimits.claim(c);
     const { name, visibility } = parseClaim(
       await readJsonBody(c, config.limits.maxRequestBodyBytes),

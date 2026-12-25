@@ -2,11 +2,26 @@
   "name": "@dropsite/adapter-auth-better-auth",
   "version": "0.0.0",
   "private": true,
-  "description": "dropsite Auth adapter for Better Auth (managed or self-hosted) (placeholder).",
+  "description": "dropsite Auth adapter: users and sign-in with Better Auth on the dropsite Postgres database.",
   "license": "MIT",
   "type": "module",
   "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
-    "@dropsite/server": "workspace:*"
+    "@dropsite/server": "workspace:*",
+    "better-auth": "1.7.32",
+    "kysely": "^0.29.10",
+    "nodemailer": "^11.2.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "vitest": "^4.1.12",
+    "@dropsite/adapter-db-postgres": "workspace:*"
   }
 }

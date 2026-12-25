@@ -7,11 +7,9 @@ import type {
   DeviceCodeRecord,
   DeviceCodeState,
   Invite,
-  CreateUserResult,
   DeployRecord,
   Registry,
   SiteRecord,
-  User,
 } from "../ports.js";
 import { InvalidCursorError } from "../registry-errors.js";
 
@@ -60,7 +58,6 @@ function publicDeploy(deploy: StoredDeploy): DeployRecord {
  * yielding inside its critical section, which makes it atomic.
  */
 export function createMemoryRegistry(): Registry {
-  const users = new Map<string, User & { createdAt: string }>();
   const tokens = new Map<string, AccountTokenRecord>();
   const invites = new Map<string, Invite[]>();
   const consents = new Map<string, { siteId: string; createdAt: string }[]>();
@@ -80,10 +77,6 @@ export function createMemoryRegistry(): Registry {
     token.revokedAt === null &&
     (token.expiresAt === null ||
       new Date(token.expiresAt).getTime() > now.getTime());
-  const stripUser = (user: User & { createdAt: string }): User => {
-    const { createdAt: _createdAt, ...rest } = user;
-    return clone(rest);
-  };
   const findDeploy = (name: string, id: string) => {
     const site = liveSite(name);
     if (!site) return undefined;
@@ -92,42 +85,6 @@ export function createMemoryRegistry(): Registry {
 
   return {
     async ping() {},
-
-    async createUser(user): Promise<CreateUserResult> {
-      const email = user.email.toLowerCase();
-      for (const existing of users.values()) {
-        if (existing.email.toLowerCase() === email)
-          return { kind: "email_taken" };
-      }
-      users.set(user.id, clone(user));
-      const { createdAt: _createdAt, ...rest } = user;
-      return { kind: "created", user: clone(rest) };
-    },
-
-    async findUserByEmail(email) {
-      const wanted = email.toLowerCase();
-      for (const user of users.values()) {
-        if (user.email.toLowerCase() === wanted) {
-          const { createdAt: _createdAt, ...rest } = user;
-          return clone(rest);
-        }
-      }
-      return null;
-    },
-
-    async getUser(id) {
-      const user = users.get(id);
-      return user ? stripUser(user) : null;
-    },
-
-    async listUsers() {
-      return [...users.values()]
-        .sort(
-          (a, b) =>
-            a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
-        )
-        .map(({ createdAt: _createdAt, ...rest }) => clone(rest));
-    },
 
     async createAccessToken(token) {
       tokens.set(token.id, {
@@ -146,7 +103,7 @@ export function createMemoryRegistry(): Registry {
           (a, b) =>
             a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
         )
-        .map(({ kind: _kind, expiresAt: _expiresAt, ...rest }) => clone(rest));
+        .map(clone);
     },
 
     async revokeAccessToken(id, { now }) {
@@ -154,18 +111,6 @@ export function createMemoryRegistry(): Registry {
       if (!token) return false;
       token.revokedAt ??= now.toISOString();
       return true;
-    },
-
-    async findUserByTokenHash(tokenHash, { now }) {
-      for (const token of tokens.values()) {
-        if (token.tokenHash !== tokenHash || !tokenUsable(token, now)) continue;
-        token.lastUsedAt = now.toISOString();
-        const user = users.get(token.userId);
-        if (!user) return null;
-        const { createdAt: _createdAt, ...rest } = user;
-        return clone(rest);
-      }
-      return null;
     },
 
     async getSite(name) {

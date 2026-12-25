@@ -36,8 +36,8 @@ Passwords are 10 to 128 characters. The adapter stores a slow salted hash
 (scrypt or argon2), never the password.
 
 An OAuth sign-in whose provider reports a verified email that matches an
-existing user signs in as that user. An unverified provider email never links
-to an existing user.
+existing user whose own email is verified signs in as that user. An unverified
+email on either side never links the two.
 
 ## Pages on the API host
 

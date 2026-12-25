@@ -1,15 +1,21 @@
 import { createHash, randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, test } from "vitest";
-import type { DeployRecord, Registry, SiteFile, User } from "../ports.js";
+import type { DeployRecord, Registry, SiteFile } from "../ports.js";
 import { InvalidCursorError } from "../registry-errors.js";
 
 /**
  * Behavior every `Registry` implementation must have. Run it from an
- * adapter's tests with a factory that returns an empty registry.
+ * adapter's tests with a factory that returns an empty registry. Users live
+ * in the `Auth` adapter; `seedUser` adds the rows an implementation needs
+ * for a user id (for example the users table that db-postgres refers to).
  */
 export function describeRegistryContract(
   name: string,
   makeRegistry: () => Promise<Registry>,
+  seedUser: (
+    registry: Registry,
+    user: { id: string; name: string; email: string },
+  ) => Promise<void> = async () => {},
 ): void {
   const T0 = new Date("2027-01-10T15:00:00.000Z");
   const at = (seconds: number) => new Date(T0.getTime() + seconds * 1000);
@@ -17,8 +23,8 @@ export function describeRegistryContract(
   const claimOpts = (now = T0, maxSites = 20) =>
     ({ now, maxSites, visibility: "public" }) as const;
 
-  const ana: User = { id: "usr_ana", name: "Ana", email: "ana@example.com" };
-  const ben: User = { id: "usr_ben", name: "Ben", email: "ben@example.com" };
+  const ana = { id: "usr_ana", name: "Ana", email: "ana@example.com" };
+  const ben = { id: "usr_ben", name: "Ben", email: "ben@example.com" };
 
   const files: SiteFile[] = [
     { path: "index.html", hash: "a".repeat(64), size: 10 },
@@ -44,40 +50,19 @@ export function describeRegistryContract(
 
     beforeEach(async () => {
       registry = await makeRegistry();
-      await registry.createUser({ ...ana, createdAt: T0.toISOString() });
-      await registry.createUser({ ...ben, createdAt: T0.toISOString() });
+      await seedUser(registry, ana);
+      await seedUser(registry, ben);
     });
 
     test("ping resolves", async () => {
       await expect(registry.ping()).resolves.toBeUndefined();
     });
 
-    describe("users", () => {
-      test("emails are unique, compared case-insensitively", async () => {
-        const result = await registry.createUser({
-          id: "usr_other",
-          name: "Other Ana",
-          email: "ANA@Example.com",
-          createdAt: T0.toISOString(),
-        });
-        expect(result).toEqual({ kind: "email_taken" });
-        expect(await registry.findUserByEmail("Ana@EXAMPLE.com")).toMatchObject(
-          ana,
-        );
-        expect(await registry.findUserByEmail("nobody@example.com")).toBeNull();
-      });
-
-      test("listUsers returns every user", async () => {
-        const users = await registry.listUsers();
-        expect(users.map((u) => u.id).sort()).toEqual([ana.id, ben.id]);
-      });
-    });
-
     describe("access tokens", () => {
       const hash = (token: string) =>
         createHash("sha256").update(token).digest("hex");
 
-      test("a token resolves to its user until it is revoked", async () => {
+      test("a token is found until it is revoked", async () => {
         const tokenHash = hash("ds_pat_ana");
         await registry.createAccessToken({
           id: "tok_1",
@@ -87,11 +72,15 @@ export function describeRegistryContract(
           createdAt: T0.toISOString(),
         });
         expect(
-          await registry.findUserByTokenHash(tokenHash, { now: at(10) }),
-        ).toMatchObject(ana);
-        expect(
-          await registry.findUserByTokenHash(hash("never-issued"), {
+          await registry.findAccessToken(tokenHash, {
             now: at(10),
+            cliIdleDays: 90,
+          }),
+        ).toMatchObject({ id: "tok_1", userId: ana.id, kind: "pat" });
+        expect(
+          await registry.findAccessToken(hash("never-issued"), {
+            now: at(10),
+            cliIdleDays: 90,
           }),
         ).toBeNull();
 
@@ -108,7 +97,10 @@ export function describeRegistryContract(
           true,
         );
         expect(
-          await registry.findUserByTokenHash(tokenHash, { now: at(30) }),
+          await registry.findAccessToken(tokenHash, {
+            now: at(30),
+            cliIdleDays: 90,
+          }),
         ).toBeNull();
         expect(await registry.revokeAccessToken("tok_1", { now: at(40) })).toBe(
           true,
@@ -569,11 +561,6 @@ export function describeRegistryContract(
           await registry.setSiteVisibility("no-site", "public"),
         ).toBeNull();
       });
-
-      test("getUser finds users by id", async () => {
-        expect(await registry.getUser(ana.id)).toMatchObject(ana);
-        expect(await registry.getUser("usr_nobody")).toBeNull();
-      });
     });
 
     describe("milestone 2: account tokens", () => {
@@ -627,11 +614,6 @@ export function describeRegistryContract(
           await registry.findAccessToken(hash("tok_cli"), {
             now: at(days(169 + 91)),
             cliIdleDays: 90,
-          }),
-        ).toBeNull();
-        expect(
-          await registry.findUserByTokenHash(hash("tok_cli"), {
-            now: at(days(400)),
           }),
         ).toBeNull();
       });

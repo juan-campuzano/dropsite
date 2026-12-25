@@ -56,6 +56,19 @@ export function createRateLimiter(
         3600,
         "claimsPerHour",
       ),
+    /**
+     * Sign-in attempts: per email and per client IP, 10 per 15 minutes
+     * (spec/milestone-2/accounts.md#sign-in-errors).
+     */
+    signIn: async (email: string, ip: string) => {
+      await hit(
+        `signin:email:${email.trim().toLowerCase()}`,
+        10,
+        900,
+        "signInAttempts",
+      );
+      await hit(`signin:ip:${ip}`, 10, 900, "signInAttempts");
+    },
     /** `createDeploy`: per user, per hour. */
     deploy: (c: Context<AppEnv>) =>
       hit(

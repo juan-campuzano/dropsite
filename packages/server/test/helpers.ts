@@ -24,6 +24,8 @@ import { createApi } from "../src/api.js";
 import type { Config as _Config } from "../src/config.js";
 import type { Registry, SiteStorage } from "../src/ports.js";
 import {
+  createMemoryAuth,
+  type MemoryAuth,
   createMemoryRegistry,
   createMemoryStorage,
   type MemoryStorage,
@@ -46,6 +48,7 @@ export const recordingStorage = createRecordingStorage;
 export interface TestApi {
   app: ReturnType<typeof createApi>;
   registry: Registry;
+  auth: MemoryAuth;
   clock: ReturnType<typeof testClock>;
   config: _Config;
   /** The memory storage, unless the test passed its own storage. */
@@ -75,11 +78,15 @@ export async function testApi(
     ana: { id: "usr_ana", token: generateAccessToken() },
     ben: { id: "usr_ben", token: generateAccessToken() },
   };
+  const auth = createMemoryAuth(config);
   for (const [name, user] of Object.entries(users)) {
-    await registry.createUser({
+    await auth.createUser({
       id: user.id,
       name: name === "ana" ? "Ana" : "Ben",
       email: `${name}@example.com`,
+      password: `${name}-password-123`,
+      emailVerified: true,
+      canPublish: true,
       createdAt: clock().toISOString(),
     });
     await registry.createAccessToken({
@@ -94,12 +101,14 @@ export async function testApi(
   const app = createApi({
     config,
     registry,
+    auth,
     storage: options.storage ?? memory,
     clock,
   });
   return {
     app,
     registry,
+    auth,
     clock,
     config,
     storage: memory,

@@ -30,6 +30,8 @@ export interface AppOptions {
   healthChecks?: HealthCheck[];
   /** Registers the routes under `/v1`. */
   routes?: (api: ApiApp) => void;
+  /** Registers routes outside `/v1`: the platform pages and `/auth/` (milestone 2). */
+  platform?: (app: ApiApp) => void;
   /** Milliseconds a health check may take before it counts as failed. */
   healthTimeoutMs?: number;
 }
@@ -127,6 +129,8 @@ export function createApp(options: AppOptions): ApiApp {
     }
     return c.json({ status: "ok" }, 200);
   });
+
+  options.platform?.(app);
 
   const api: ApiApp = new Hono<AppEnv>();
   options.routes?.(api);

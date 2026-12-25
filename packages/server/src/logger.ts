@@ -41,5 +41,7 @@ export const silentLogger: Logger = { info() {}, error() {} };
  * so it is replaced. The query string is never part of the result.
  */
 export function redactPath(path: string): string {
-  return path.replace(/^(\/v1\/uploads\/)[^/]+/, "$1[redacted]");
+  return path
+    .replace(/^(\/v1\/uploads\/)[^/]+/, "$1[redacted]")
+    .replace(/^(\/auth\/reset-password\/)[^/]+/, "$1[redacted]");
 }
