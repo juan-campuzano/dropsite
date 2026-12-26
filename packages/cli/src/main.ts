@@ -2,8 +2,17 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { deploy } from "./commands/deploy.js";
 import { init } from "./commands/init.js";
-import { login, logout } from "./commands/login.js";
+import {
+  checkVisibility,
+  invite,
+  invites,
+  uninvite,
+  visibility,
+  type Visibility,
+} from "./commands/access.js";
+import { login, logout, whoami } from "./commands/login.js";
 import { ls, rm } from "./commands/sites.js";
+import { token } from "./commands/tokens.js";
 import type { GlobalOptions } from "./context.js";
 import { CliError, EXIT, usageError } from "./errors.js";
 import type { CliIo } from "./io.js";
@@ -12,12 +21,25 @@ import { Output } from "./output.js";
 export const USAGE = `Usage: dropsite <command> [options]
 
 Commands:
-  login [--with-token]        Store the API URL and an access token
-  logout                      Forget the stored token
+  login [--with-token] [--no-browser]
+                              Log in (in a browser, or with a token on stdin)
+  logout                      Revoke and forget the stored token
+  whoami                      Show who is logged in
   init [name] [--force]       Claim a site name and prepare this folder
   deploy [folder] [--site N]  Deploy a folder and print its URL
   ls                          List your sites
   rm <name> [--yes]           Delete a site
+  visibility [private|signed-in|public] [--site N]
+                              Show or set who can open a site
+  invite <email>... [--site N]    Let people open a private site
+  uninvite <email>... [--site N]  Remove invites
+  invites [--site N]          List a site's invites
+  token create --label L | list | revoke <id>
+                              Manage personal access tokens
+
+Claim options for init and deploy (new sites only; new sites are private):
+  --visibility private|signed-in|public
+  --public        Same as --visibility public
 
 Options:
   --api-url URL   API base URL ending in /v1 (or DROPSITE_API_URL)
@@ -25,16 +47,23 @@ Options:
   -h, --help      Show help
   --version       Show the version
 
-Environment: DROPSITE_API_URL, DROPSITE_TOKEN, NO_COLOR.
+Environment: DROPSITE_API_URL, DROPSITE_TOKEN, DROPSITE_CREDENTIAL_STORE
+(auto, keychain or file), NO_COLOR.
 `;
 
 const COMMAND_OPTIONS = {
-  login: ["with-token"],
+  login: ["with-token", "no-browser"],
   logout: [],
-  init: ["force"],
-  deploy: ["site"],
+  whoami: [],
+  init: ["force", "visibility", "public"],
+  deploy: ["site", "visibility", "public"],
   ls: [],
   rm: ["yes"],
+  visibility: ["site"],
+  invite: ["site"],
+  uninvite: ["site"],
+  invites: ["site"],
+  token: ["label"],
 } as const;
 type Command = keyof typeof COMMAND_OPTIONS;
 
@@ -67,6 +96,10 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
         force: { type: "boolean" },
         yes: { type: "boolean" },
         site: { type: "string" },
+        "no-browser": { type: "boolean" },
+        visibility: { type: "string" },
+        public: { type: "boolean" },
+        label: { type: "string" },
       },
     });
     if (values.version) {
@@ -100,10 +133,29 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
         if (rest.length > 0) throw usageError("login takes no arguments.");
         return await login(io, out, global, {
           withToken: Boolean(values["with-token"]),
+          noBrowser: Boolean(values["no-browser"]),
         });
       case "logout":
         if (rest.length > 0) throw usageError("logout takes no arguments.");
-        return await logout(io, out);
+        return await logout(io, out, global);
+      case "whoami":
+        if (rest.length > 0) throw usageError("whoami takes no arguments.");
+        return await whoami(io, out, global);
+      case "visibility":
+        if (rest.length > 1)
+          throw usageError("visibility takes at most one value.");
+        return await visibility(io, out, global, rest[0], {
+          site: values.site,
+        });
+      case "invite":
+        return await invite(io, out, global, rest, { site: values.site });
+      case "uninvite":
+        return await uninvite(io, out, global, rest, { site: values.site });
+      case "invites":
+        if (rest.length > 0) throw usageError("invites takes no arguments.");
+        return await invites(io, out, global, { site: values.site });
+      case "token":
+        return await token(io, out, global, rest, { label: values.label });
       case "ls":
         if (rest.length > 0) throw usageError("ls takes no arguments.");
         return await ls(io, out, global);
@@ -115,15 +167,38 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
           throw usageError("init takes at most one site name.");
         return await init(io, out, global, rest[0], {
           force: Boolean(values.force),
+          visibility: claimVisibility(values),
         });
       case "deploy":
         if (rest.length > 1)
           throw usageError("deploy takes at most one folder.");
-        return await deploy(io, out, global, rest[0], { site: values.site });
+        return await deploy(io, out, global, rest[0], {
+          site: values.site,
+          visibility: claimVisibility(values),
+        });
     }
   } catch (error) {
     return report(io, out, error);
   }
+}
+
+/** The visibility asked for with --visibility or --public, if any. */
+function claimVisibility(values: {
+  visibility?: string;
+  public?: boolean;
+}): Visibility | undefined {
+  const fromFlag =
+    values.visibility === undefined
+      ? undefined
+      : checkVisibility(values.visibility);
+  if (values.public) {
+    if (fromFlag !== undefined && fromFlag !== "public")
+      throw usageError(
+        `--public and --visibility ${fromFlag} disagree; pass one of them.`,
+      );
+    return "public";
+  }
+  return fromFlag;
 }
 
 function report(io: CliIo, out: Output, error: unknown): number {

@@ -50,8 +50,13 @@ export async function ls(
   }
   out.result(
     table([
-      ["NAME", "URL", "DEPLOYED"],
-      ...sorted.map((s) => [s.name, s.url, s.lastDeployedAt ?? "never"]),
+      ["NAME", "VISIBILITY", "URL", "DEPLOYED"],
+      ...sorted.map((s) => [
+        s.name,
+        s.visibility,
+        s.url,
+        s.lastDeployedAt ?? "never",
+      ]),
     ]),
     { sites: sorted },
   );

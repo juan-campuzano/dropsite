@@ -2,7 +2,7 @@
   "name": "dropsite",
   "version": "0.0.0",
   "private": true,
-  "description": "The dropsite CLI: login, init, deploy, ls, rm.",
+  "description": "The dropsite CLI: login, init, deploy, sharing, tokens.",
   "license": "MIT",
   "type": "module",
   "bin": {

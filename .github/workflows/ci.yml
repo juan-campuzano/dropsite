@@ -104,6 +104,22 @@ jobs:
       - if: failure()
         run: docker logs edge
 
+  cli-macos:
+    name: cli on macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: CLI tests, with the real keychain (M2-CLI-005)
+        run: pnpm --filter dropsite test
+        env:
+          DROPSITE_TEST_KEYCHAIN: "1"
+
   docker:
     name: docker and conformance
     runs-on: ubuntu-latest

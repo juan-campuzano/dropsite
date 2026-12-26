@@ -26,6 +26,8 @@ export function dropsite(
       PATH: process.env.PATH ?? "",
       HOME: home,
       XDG_CONFIG_HOME: path.join(home, "config"),
+      // The config file, as in CI and containers: never the machine's keychain.
+      DROPSITE_CREDENTIAL_STORE: "file",
       ...options.env,
     },
     input: options.stdin ?? "",

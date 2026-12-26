@@ -5,6 +5,7 @@ import { CliError, EXIT } from "../errors.js";
 import type { CliIo } from "../io.js";
 import type { Output } from "../output.js";
 import { PROJECT_FILE, readProjectFile } from "../project.js";
+import { reportVisibility, type Visibility } from "./access.js";
 import { checkSiteName, type SiteJson } from "./sites.js";
 
 /** The folder name lowercased, with anything not allowed in a name replaced by hyphens. */
@@ -40,7 +41,7 @@ export async function init(
   out: Output,
   global: GlobalOptions,
   nameArg: string | undefined,
-  options: { force: boolean },
+  options: { force: boolean; visibility?: Visibility },
 ): Promise<number> {
   let name = nameArg;
   if (name === undefined) {
@@ -77,7 +78,10 @@ export async function init(
   const client = await authenticatedClient(io, global);
   const site = await client.json<SiteJson>("/sites", {
     method: "POST",
-    body: { name },
+    body:
+      options.visibility === undefined
+        ? { name }
+        : { name, visibility: options.visibility },
   });
 
   const created: string[] = [];
@@ -103,6 +107,7 @@ export async function init(
   }
 
   out.result(site.url, { site, created });
+  reportVisibility(out, site, options.visibility);
   out.info("Next: run `dropsite deploy` to publish this folder.");
   return EXIT.ok;
 }

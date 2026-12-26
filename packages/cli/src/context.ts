@@ -1,5 +1,6 @@
 import { ApiClient } from "./api.js";
 import { readConfig, type StoredConfig } from "./config.js";
+import { readStoredToken } from "./credentials.js";
 import { CliError, EXIT, notLoggedIn } from "./errors.js";
 import type { CliIo } from "./io.js";
 
@@ -39,17 +40,17 @@ export async function resolveCredentials(
 ): Promise<{
   apiUrl: string | undefined;
   token: string | undefined;
+  /** Whether the token came from DROPSITE_TOKEN. */
+  fromEnv: boolean;
   stored: StoredConfig;
 }> {
   const stored = await readConfig(io);
-  const apiUrl =
+  const raw =
     global.apiUrl ?? (io.env.DROPSITE_API_URL || undefined) ?? stored.apiUrl;
-  const token = (io.env.DROPSITE_TOKEN || undefined) ?? stored.token;
-  return {
-    apiUrl: apiUrl ? normalizeApiUrl(apiUrl) : undefined,
-    token,
-    stored,
-  };
+  const apiUrl = raw ? normalizeApiUrl(raw) : undefined;
+  const envToken = io.env.DROPSITE_TOKEN || undefined;
+  const token = envToken ?? (await readStoredToken(io, apiUrl, stored));
+  return { apiUrl, token, fromEnv: envToken !== undefined, stored };
 }
 
 /** A client for commands that need to be logged in. */
