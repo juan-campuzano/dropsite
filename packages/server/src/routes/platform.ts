@@ -171,7 +171,7 @@ export function platformRoutes(app: ApiApp, deps: PlatformDependencies): void {
     const next = safeNext(fields.next);
     const email = fields.email ?? "";
     try {
-      await rateLimits.signIn(email, clientIp(c));
+      await rateLimits.checkSignIn(email, clientIp(c));
     } catch (error) {
       if (error instanceof ApiError && error.code === "rate_limited") {
         return htmlResponse(
@@ -193,6 +193,8 @@ export function platformRoutes(app: ApiApp, deps: PlatformDependencies): void {
       c.req.raw,
     );
     if (res.ok) return redirect(next, res.headers.getSetCookie());
+    // Only failed sign-ins count toward the limit; a server error is not one.
+    if (res.status < 500) await rateLimits.signInFailed(email, clientIp(c));
     if (res.status === 429) {
       return htmlResponse(
         429,

@@ -113,7 +113,25 @@ describe("accounts and sign-in on the API host", () => {
     expect(sessionCookie(res)).toBeUndefined();
   });
 
-  test("M2-ACCT-004 10 sign-ins from one IP limit that IP", async () => {
+  test("M2-ACCT-004 successful sign-ins from one IP and for one email do not count", async () => {
+    for (let i = 0; i < 12; i++) {
+      const res = await signIn("ana@example.com", "ana-password-123", {
+        "X-Forwarded-For": "10.7.7.7",
+      });
+      expect(res.status).toBe(302);
+    }
+    // Nine failures on top of twelve successes still leave room for one more.
+    for (let i = 0; i < 9; i++)
+      await signIn("ana@example.com", "wrong-password", {
+        "X-Forwarded-For": "10.7.7.7",
+      });
+    const res = await signIn("ana@example.com", "ana-password-123", {
+      "X-Forwarded-For": "10.7.7.7",
+    });
+    expect(res.status).toBe(302);
+  });
+
+  test("M2-ACCT-004 10 failed sign-ins from one IP limit that IP", async () => {
     for (let i = 0; i < 10; i++)
       await signIn(`user${i}@example.com`, "wrong-password", {
         "X-Forwarded-For": "10.9.9.9",

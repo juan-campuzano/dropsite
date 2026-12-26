@@ -38,7 +38,7 @@ in milestone 1.
 | Any API call with a site token          | 600 per minute    | user and site        | `DROPSITE_RATE_REQUESTS_PER_MINUTE` (shared setting) |
 | Anonymous reads of a public site's data | 300 per minute    | client IP and site   | `DROPSITE_RATE_ANONYMOUS_PER_MINUTE`                 |
 | `POST /auth/device`                     | 10 per hour       | client IP            | not configurable                                     |
-| Sign-in attempts                        | 10 per 15 minutes | email, and client IP | not configurable                                     |
+| Failed sign-ins                         | 10 per 15 minutes | email, and client IP | not configurable                                     |
 
 The client IP is the connecting address, or the address in
 `X-Forwarded-For` added by a trusted proxy (Caddy in the Docker setup).

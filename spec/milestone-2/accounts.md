@@ -71,9 +71,10 @@ providers: `<api-origin>/auth/callback/github` and
 
 - A wrong password and an unknown email give the same message
   ("Email or password is incorrect.") and the same status.
-- Sign-in attempts are limited to 10 per 15 minutes per email and per client
-  IP. Over the limit the page shows that the user should wait, and the
-  adapter answers `429`.
+- Failed sign-ins are limited to 10 per 15 minutes per email and per client
+  IP. Successful sign-ins do not count, so many people behind one address
+  (an office, a school) can sign in. Over the limit the page shows that the
+  user should wait, and the adapter answers `429`.
 
 ## Platform session
 

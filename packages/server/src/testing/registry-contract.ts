@@ -512,6 +512,16 @@ export function describeRegistryContract(
         );
       });
 
+      test("peeking reads the current window's count without adding a hit", async () => {
+        const opts = (s: number) => ({ now: at(s), windowSeconds: 900 });
+        expect(await registry.peekRateLimit("signin:ip:x", opts(0))).toBe(0);
+        await registry.hitRateLimit("signin:ip:x", opts(0));
+        await registry.hitRateLimit("signin:ip:x", opts(1));
+        expect(await registry.peekRateLimit("signin:ip:x", opts(2))).toBe(2);
+        expect(await registry.peekRateLimit("signin:ip:x", opts(3))).toBe(2);
+        expect(await registry.peekRateLimit("signin:ip:x", opts(900))).toBe(0);
+      });
+
       test("concurrent hits are all counted", async () => {
         const counts = await Promise.all(
           Array.from({ length: 20 }, () =>

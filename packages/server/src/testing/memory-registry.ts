@@ -436,5 +436,13 @@ export function createMemoryRegistry(): Registry {
       counters.set(bucket, count);
       return count;
     },
+
+    async peekRateLimit(key, { now, windowSeconds }) {
+      const windowStart =
+        Math.floor(now.getTime() / 1000 / windowSeconds) * windowSeconds;
+      return (
+        counters.get(`${key}\u0000${windowSeconds}\u0000${windowStart}`) ?? 0
+      );
+    },
   };
 }

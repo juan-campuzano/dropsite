@@ -39,8 +39,9 @@ Unless a criterion says otherwise:
 - **M2-ACCT-003** When signing in with Ana's email and a wrong password, and
   with an unknown email, then both attempts show the same message and status,
   and no session cookie is set.
-- **M2-ACCT-004** Given 10 failed sign-ins for one email within 15 minutes,
-  then the 11th attempt, even with the right password, answers `429`.
+- **M2-ACCT-004** Given 10 failed sign-ins for one email, or from one client
+  IP, within 15 minutes, then the 11th attempt, even with the right password,
+  answers `429`. Successful sign-ins do not count toward either limit.
 - **M2-ACCT-005** Given a successful sign-in, then the session cookie is
   `HttpOnly`, `SameSite=Lax`, `Path=/`, has no `Domain` attribute, and is not
   sent with requests to any site origin.

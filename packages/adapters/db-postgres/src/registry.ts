@@ -768,5 +768,16 @@ export function createPostgresRegistry(
       }
       return rows[0]!.count;
     },
+
+    async peekRateLimit(key, { now, windowSeconds }) {
+      const nowSeconds = Math.floor(now.getTime() / 1000);
+      const windowStart =
+        Math.floor(nowSeconds / windowSeconds) * windowSeconds;
+      const { rows } = await pool.query<{ count: number }>(
+        "SELECT count FROM rate_limits WHERE key = $1 AND window_seconds = $2 AND window_start = $3",
+        [key, windowSeconds, windowStart],
+      );
+      return rows[0]?.count ?? 0;
+    },
   };
 }

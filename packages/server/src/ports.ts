@@ -355,6 +355,16 @@ export interface RegistryMilestone2 {
     deviceCodeHash: string,
     opts: { now: Date },
   ): Promise<DeviceCodeState>;
+
+  /**
+   * The count `hitRateLimit` has recorded for `key` in the current window,
+   * without adding a hit. Used where only some outcomes count, such as
+   * failed sign-ins.
+   */
+  peekRateLimit(
+    key: string,
+    opts: { now: Date; windowSeconds: number },
+  ): Promise<number>;
 }
 
 /** Where an upload token points: a deploy blob or a user file. */
