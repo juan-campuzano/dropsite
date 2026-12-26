@@ -1,5 +1,6 @@
 import { createApp, type ApiApp, type HealthCheck } from "./app.js";
 import { bearerAuth } from "./auth.js";
+import { siteCors } from "./cors.js";
 import type { Config } from "./config.js";
 import { silentLogger, type Logger } from "./logger.js";
 import type { Auth, Registry, SiteStorage } from "./ports.js";
@@ -60,6 +61,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
       });
     },
     routes: (api) => {
+      api.use("*", siteCors(deps.config));
       api.use(
         "*",
         bearerAuth(deps.registry, deps.auth, clock, {
