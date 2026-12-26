@@ -25,7 +25,9 @@ Commands:
                               Log in (in a browser, or with a token on stdin)
   logout                      Revoke and forget the stored token
   whoami                      Show who is logged in
-  init [name] [--force]       Claim a site name and prepare this folder
+  init [name] [--force] [--no-agents]
+                              Claim a site name and prepare this folder
+                              (with AGENTS.md and skills for coding agents)
   deploy [folder] [--site N]  Deploy a folder and print its URL
   ls                          List your sites
   rm <name> [--yes]           Delete a site
@@ -55,7 +57,7 @@ const COMMAND_OPTIONS = {
   login: ["with-token", "no-browser"],
   logout: [],
   whoami: [],
-  init: ["force", "visibility", "public"],
+  init: ["force", "visibility", "public", "no-agents"],
   deploy: ["site", "visibility", "public"],
   ls: [],
   rm: ["yes"],
@@ -97,6 +99,7 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
         yes: { type: "boolean" },
         site: { type: "string" },
         "no-browser": { type: "boolean" },
+        "no-agents": { type: "boolean" },
         visibility: { type: "string" },
         public: { type: "boolean" },
         label: { type: "string" },
@@ -168,6 +171,7 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
         return await init(io, out, global, rest[0], {
           force: Boolean(values.force),
           visibility: claimVisibility(values),
+          agents: !values["no-agents"],
         });
       case "deploy":
         if (rest.length > 1)

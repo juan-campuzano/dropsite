@@ -616,3 +616,85 @@ describe.runIf(
     }
   });
 });
+
+describe("dropsite init for coding agents", () => {
+  let w: World;
+  beforeEach(async () => {
+    w = await world();
+    await loggedIn(w);
+  });
+
+  const SKILLS = ["deploy", "db", "files", "auth"].map(
+    (s) => `.claude/skills/dropsite-${s}/SKILL.md`,
+  );
+
+  test("M2-CLI-014 init writes AGENTS.md, four skills with front matter and an index.html that loads the SDK", async () => {
+    const dir = await folder(w, "agents", {});
+    const res = await cli(w, ["init", "my-agents", "--json"], { cwd: dir });
+    expect(res.code).toBe(0);
+    const created = JSON.parse(res.stdout).created as string[];
+    for (const file of ["AGENTS.md", ...SKILLS, "index.html", "dropsite.json"])
+      expect(created).toContain(file);
+
+    const agents = await fs.readFile(path.join(dir, "AGENTS.md"), "utf8");
+    expect(agents).toContain("# my-agents on dropsite");
+    expect(agents).toContain("http://my-agents.apps.localhost:8080/");
+    expect(agents).not.toMatch(/\{\{/);
+    for (const skill of SKILLS) {
+      const text = await fs.readFile(path.join(dir, skill), "utf8");
+      const front = /^---\n([\s\S]*?)\n---\n/.exec(text);
+      expect(front, skill).not.toBeNull();
+      const name = /^name: (\S+)$/m.exec(front![1]!)?.[1];
+      expect(name).toBe(skill.split("/")[2]);
+      expect(front![1]).toMatch(/^description: .{20,}$/m);
+      expect(agents).toContain(skill);
+    }
+    const index = await fs.readFile(path.join(dir, "index.html"), "utf8");
+    expect(index).toContain('<script src="/_ds/sdk.js"></script>');
+    expect(index).toContain("dropsite.auth.user()");
+  });
+
+  test("M2-CLI-015 init --force keeps existing agent files and reports them; --no-agents writes none", async () => {
+    const dir = await folder(w, "keep", {
+      "AGENTS.md": "# mine",
+      ".claude/skills/dropsite-db/SKILL.md": "my db notes",
+    });
+    const res = await cli(w, ["init", "x-site", "--force"], { cwd: dir });
+    expect(res.code).toBe(0);
+    expect(await fs.readFile(path.join(dir, "AGENTS.md"), "utf8")).toBe(
+      "# mine",
+    );
+    expect(
+      await fs.readFile(
+        path.join(dir, ".claude/skills/dropsite-db/SKILL.md"),
+        "utf8",
+      ),
+    ).toBe("my db notes");
+    expect(res.stderr).toContain("Kept AGENTS.md");
+    expect(res.stderr).toContain("Kept .claude/skills/dropsite-db/SKILL.md");
+    await fs.access(path.join(dir, ".claude/skills/dropsite-auth/SKILL.md"));
+
+    const bare = await folder(w, "bare", {});
+    const none = await cli(w, ["init", "bare-site", "--no-agents", "--json"], {
+      cwd: bare,
+    });
+    expect(none.code).toBe(0);
+    expect(JSON.parse(none.stdout).created).toEqual([
+      "dropsite.json",
+      "index.html",
+    ]);
+    await expect(fs.access(path.join(bare, "AGENTS.md"))).rejects.toThrow();
+    await expect(fs.access(path.join(bare, ".claude"))).rejects.toThrow();
+  });
+
+  test("the agent files are not deployed", async () => {
+    const dir = await folder(w, "dep", {});
+    await cli(w, ["init", "dep-site", "--public"], { cwd: dir });
+    expect((await cli(w, ["deploy"], { cwd: dir })).code).toBe(0);
+    expect(w.storage.servedFile("dep-site", "index.html")).toBeDefined();
+    expect(w.storage.servedFile("dep-site", "AGENTS.md")).toBeUndefined();
+    expect(
+      w.storage.servedFile("dep-site", ".claude/skills/dropsite-db/SKILL.md"),
+    ).toBeUndefined();
+  });
+});

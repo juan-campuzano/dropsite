@@ -9,7 +9,8 @@
     "dropsite": "dist/bin.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "templates"
   ],
   "engines": {
     "node": ">=22"
