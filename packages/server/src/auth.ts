@@ -13,7 +13,8 @@ export function unauthenticated(): ApiError {
 
 /**
  * Bearer authentication with account tokens (personal and CLI). The upload
- * endpoint is exempt: its token in the URL is the credential. CLI tokens stop
+ * endpoint is exempt (its token in the URL is the credential), and so is the
+ * device flow under `/v1/auth/device`. CLI tokens stop
  * working after `cliIdleDays` without use.
  */
 export function bearerAuth(
@@ -24,6 +25,12 @@ export function bearerAuth(
 ): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (c.req.path.startsWith("/v1/uploads/")) return next();
+    // The device flow's two endpoints take no Authorization header.
+    if (
+      c.req.path === "/v1/auth/device" ||
+      c.req.path === "/v1/auth/device/token"
+    )
+      return next();
     const header = c.req.header("authorization") ?? "";
     const match = /^Bearer[ ]+(\S+)[ ]*$/i.exec(header);
     const token = match?.[1];

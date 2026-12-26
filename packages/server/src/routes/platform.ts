@@ -3,12 +3,15 @@ import type { ApiApp, AppEnv } from "../app.js";
 import type { Config } from "../config.js";
 import { ApiError } from "../errors.js";
 import { html, page, PAGE_HEADERS, type Raw } from "../pages.js";
-import type { Auth } from "../ports.js";
+import type { Auth, DeviceCodeRecord, Registry, User } from "../ports.js";
 import type { RateLimiter } from "../rate-limit.js";
+import { formatUserCode, normalizeUserCode } from "./tokens.js";
 
 export interface PlatformDependencies {
   config: Config;
   auth: Auth;
+  registry: Registry;
+  clock: () => Date;
   rateLimits: RateLimiter;
 }
 
@@ -52,7 +55,7 @@ function redirect(location: string, setCookies: string[] = []): Response {
 
 /** Pages on the API host and the adapter's `/auth/` routes (spec/milestone-2/accounts.md). */
 export function platformRoutes(app: ApiApp, deps: PlatformDependencies): void {
-  const { config, auth, rateLimits } = deps;
+  const { config, auth, registry, clock, rateLimits } = deps;
 
   /** Calls one of the adapter's JSON routes on behalf of a page. */
   async function callAuth(
@@ -471,6 +474,147 @@ export function platformRoutes(app: ApiApp, deps: PlatformDependencies): void {
           If an account uses that email, a reset link is on its way. It works
           once, for 1 hour.
         </p>`,
+      ),
+    );
+  });
+
+  // Device-code approval (spec/milestone-2/tokens-and-cli-login.md).
+
+  function deviceCodeForm(code: string, error?: string): string {
+    return page(
+      "Connect a device",
+      html`<h1>Connect a device</h1>
+        ${error ? html`<p class="error" role="alert">${error}</p>` : ""}
+        <p>Enter the code shown in your terminal.</p>
+        <form method="get" action="/device">
+          <label
+            >Code<input
+              name="code"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              required
+              value="${code}"
+          /></label>
+          <button type="submit">Continue</button>
+        </form>`,
+    );
+  }
+
+  function deviceApprovalPage(user: User, record: DeviceCodeRecord): string {
+    const shown = formatUserCode(record.userCode);
+    const decision = (approve: boolean) =>
+      html`<form method="post" action="/device">
+        <input type="hidden" name="code" value="${shown}" />
+        <input
+          type="hidden"
+          name="decision"
+          value="${approve ? "approve" : "deny"}"
+        />
+        <button class="${approve ? "" : "secondary"}" type="submit">
+          ${approve ? "Approve" : "Deny"}
+        </button>
+      </form>`;
+    return page(
+      "Connect a device",
+      html`<h1>Connect a device?</h1>
+        <p>
+          <strong>${record.clientName ?? "dropsite CLI"}</strong> asked to sign
+          in as ${user.email} at
+          <time datetime="${record.createdAt}">${record.createdAt}</time>.
+        </p>
+        <p>Code: <strong>${shown}</strong></p>
+        <p class="note">
+          Approve only if you started this from your own terminal and the code
+          matches.
+        </p>
+        ${decision(true)} ${decision(false)}`,
+    );
+  }
+
+  /**
+   * Looks up a typed code for the signed-in user, counting wrong codes.
+   * Returns the record, or the page to show instead.
+   */
+  async function findDeviceCode(
+    user: User,
+    typed: string,
+  ): Promise<DeviceCodeRecord | Response> {
+    const userCode = normalizeUserCode(typed);
+    const record = userCode
+      ? await registry.findDeviceCodeByUserCode(userCode, { now: clock() })
+      : null;
+    if (record) return record;
+    try {
+      await rateLimits.deviceWrongCode(user.id);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "rate_limited") {
+        return htmlResponse(
+          429,
+          deviceCodeForm(
+            typed,
+            "Too many wrong codes. Wait a minute and try again.",
+          ),
+          [],
+          error.headers,
+        );
+      }
+      throw error;
+    }
+    return htmlResponse(
+      400,
+      deviceCodeForm(
+        typed,
+        "That code is unknown, already used or expired. Check the code in your terminal.",
+      ),
+    );
+  }
+
+  app.get("/device", async (c) => {
+    const typed = c.req.query("code") ?? "";
+    const user = await auth.getSessionUser(c.req.raw);
+    if (!user) {
+      const back = typed
+        ? `/device?code=${encodeURIComponent(typed)}`
+        : "/device";
+      return redirect(`/login?next=${encodeURIComponent(back)}`);
+    }
+    if (!typed.trim()) return htmlResponse(200, deviceCodeForm(""));
+    const found = await findDeviceCode(user, typed);
+    if (found instanceof Response) return found;
+    return htmlResponse(200, deviceApprovalPage(user, found));
+  });
+
+  app.post("/device", async (c) => {
+    const denied = checkOrigin(c);
+    if (denied) return denied;
+    const user = await auth.getSessionUser(c.req.raw);
+    if (!user) return redirect("/login?next=%2Fdevice");
+    const fields = await form(c);
+    const typed = fields.code ?? "";
+    const found = await findDeviceCode(user, typed);
+    if (found instanceof Response) return found;
+    const approve = fields.decision === "approve";
+    const decided = await registry.decideDeviceCode(
+      found.userCode,
+      approve ? { approve: true, userId: user.id } : { approve: false },
+      { now: clock() },
+    );
+    if (!decided) {
+      return htmlResponse(
+        400,
+        deviceCodeForm(typed, "That code is no longer waiting for approval."),
+      );
+    }
+    return htmlResponse(
+      200,
+      page(
+        approve ? "Device connected" : "Request denied",
+        approve
+          ? html`<h1>Device connected</h1>
+              <p>You can go back to your terminal.</p>`
+          : html`<h1>Request denied</h1>
+              <p>The device was not signed in. You can close this page.</p>`,
       ),
     );
   });
