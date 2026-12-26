@@ -13,6 +13,7 @@
   "devDependencies": {
     "@dropsite/adapter-storage-fs": "workspace:*",
     "@dropsite/server": "workspace:*",
+    "@hono/node-server": "^1.19.20",
     "@types/node": "^22.20.8",
     "vitest": "^4.1.12"
   }

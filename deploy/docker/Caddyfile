@@ -1,4 +1,5 @@
-# dropsite edge and API entry point (spec/milestone-1/edge.md, docker.md).
+# dropsite edge and API entry point (spec/milestone-1/edge.md, docker.md,
+# spec/milestone-2/edge.md).
 #
 # Set by caddy-entrypoint.sh from the DROPSITE_* settings:
 #   DROPSITE_APPS_DOMAIN     sites are <name>.<apps domain>
@@ -6,11 +7,14 @@
 #   DROPSITE_API_HOST        host name of the API
 #   DROPSITE_RESERVED_REGEX  ^(name|name|...)$ of built-in and operator reserved names
 #   DROPSITE_SERVER          address of the API server (default server:3000)
+#   DROPSITE_EDGE_CHECK      address of the server's edge-check port (default server:3001)
 #   DROPSITE_LISTEN          address Caddy listens on (default :80)
 #   DROPSITE_SITES_DIR       folder holding the sites (default /srv/sites)
 #
-# Site files are served straight from disk: the API being down never takes
-# sites down.
+# Site files are served straight from disk. A site whose folder has the
+# `public` marker never involves the server, so the API being down never
+# takes public sites down. Other sites are served only after the server's
+# edge check accepts the visitor's site session.
 {
 	admin off
 	auto_https off
@@ -30,6 +34,111 @@
 		<body><h1>Not found</h1><p>There is no site or page at this address.</p></body>
 		</html>
 		HTML 404
+}
+
+# Serves the live version of a site from disk (spec/milestone-1/edge.md,
+# sections 3 and 4). {args[0]} is the Cache-Control of HTML, {args[1]} that
+# of other files.
+(serve_files) {
+	map {path} {ctype} {
+		~(?i)\.html?$ "text/html; charset=utf-8"
+		~(?i)\.css$ "text/css; charset=utf-8"
+		~(?i)\.m?js$ "text/javascript; charset=utf-8"
+		~(?i)\.(json|map)$ "application/json"
+		~(?i)\.txt$ "text/plain; charset=utf-8"
+		~(?i)\.xml$ "application/xml"
+		~(?i)\.svg$ "image/svg+xml"
+		~(?i)\.png$ "image/png"
+		~(?i)\.jpe?g$ "image/jpeg"
+		~(?i)\.gif$ "image/gif"
+		~(?i)\.webp$ "image/webp"
+		~(?i)\.avif$ "image/avif"
+		~(?i)\.ico$ "image/x-icon"
+		~(?i)\.woff2$ "font/woff2"
+		~(?i)\.wasm$ "application/wasm"
+		~(?i)\.pdf$ "application/pdf"
+		~(?i)\.mp4$ "video/mp4"
+		~(?i)\.webm$ "video/webm"
+		default "application/octet-stream"
+	}
+	map {path} {cache} {
+		~(?i)\.html?$ "{args[0]}"
+		default "{args[1]}"
+	}
+	# Raw request URI split into path and query, for the 308 Location.
+	map {http.request.uri} {raw_path} {raw_query} {
+		~^([^?]*)(\?.*)?$ "${1}" "${2}"
+	}
+
+	route {
+		@not_get not method GET HEAD
+		handle @not_get {
+			header Allow "GET, HEAD"
+			respond 405
+		}
+
+		# A decoded path with a . or .. segment, a backslash, a NUL or bytes
+		# that are not UTF-8 never reaches the file system.
+		@bad_path {
+			vars_regexp {http.request.uri.path} (^|/)\.{1,2}(/|$)|\\|\x00|\x{FFFD}
+		}
+		handle @bad_path {
+			import platform_404
+		}
+
+		# Folders: <path>index.html, never a listing.
+		@folder_index {
+			path */
+			file {
+				try_files {path}index.html
+			}
+		}
+		handle @folder_index {
+			rewrite * {path}index.html
+			header Content-Type "text/html; charset=utf-8"
+			header Cache-Control "{args[0]}"
+			file_server
+		}
+
+		@file {
+			not path */
+			file {
+				try_files {path}
+			}
+		}
+		handle @file {
+			header Content-Type {ctype}
+			header Cache-Control {cache}
+			file_server
+		}
+
+		# /docs when docs/index.html exists: 308 to /docs/ with the query.
+		@folder_no_slash {
+			not path */
+			file {
+				try_files {path}/index.html
+			}
+		}
+		handle @folder_no_slash {
+			redir {raw_path}/{raw_query} 308
+		}
+
+		@site_404 file {
+			try_files /404.html
+		}
+		handle @site_404 {
+			rewrite * /404.html
+			header Content-Type "text/html; charset=utf-8"
+			header Cache-Control "{args[0]}"
+			file_server {
+				status 404
+			}
+		}
+
+		handle {
+			import platform_404
+		}
+	}
 }
 
 http://{$DROPSITE_LISTEN::80} {
@@ -56,116 +165,71 @@ http://{$DROPSITE_LISTEN::80} {
 	handle @site {
 		root * {$DROPSITE_SITES_DIR:/srv/sites}/{labels.{$DROPSITE_APPS_LABELS}}/current
 
-		map {path} {ctype} {
-			~(?i)\.html?$ "text/html; charset=utf-8"
-			~(?i)\.css$ "text/css; charset=utf-8"
-			~(?i)\.m?js$ "text/javascript; charset=utf-8"
-			~(?i)\.(json|map)$ "application/json"
-			~(?i)\.txt$ "text/plain; charset=utf-8"
-			~(?i)\.xml$ "application/xml"
-			~(?i)\.svg$ "image/svg+xml"
-			~(?i)\.png$ "image/png"
-			~(?i)\.jpe?g$ "image/jpeg"
-			~(?i)\.gif$ "image/gif"
-			~(?i)\.webp$ "image/webp"
-			~(?i)\.avif$ "image/avif"
-			~(?i)\.ico$ "image/x-icon"
-			~(?i)\.woff2$ "font/woff2"
-			~(?i)\.wasm$ "application/wasm"
-			~(?i)\.pdf$ "application/pdf"
-			~(?i)\.mp4$ "video/mp4"
-			~(?i)\.webm$ "video/webm"
-			default "application/octet-stream"
-		}
-		map {path} {cache} {
-			~(?i)\.html?$ "no-cache"
-			default "public, max-age=60"
-		}
-		# Raw request URI split into path and query, for the 308 Location.
-		map {http.request.uri} {raw_path} {raw_query} {
-			~^([^?]*)(\?.*)?$ "${1}" "${2}"
-		}
-
 		@https protocol https
 		header @https Strict-Transport-Security "max-age=31536000"
 
 		route {
-			@not_get not method GET HEAD
-			handle @not_get {
-				header Allow "GET, HEAD"
-				respond 405
+			# Platform routes go to the server for every visibility, with the
+			# original Host, method, path, query and cookies. The server answers
+			# 405 or the platform 404 for anything it does not serve.
+			@platform path /_ds /_ds/*
+			handle @platform {
+				reverse_proxy {$DROPSITE_SERVER:server:3000}
 			}
 
-			# A decoded path with a . or .. segment, a backslash, a NUL or bytes
-			# that are not UTF-8 never reaches the file system.
-			@bad_path {
-				vars_regexp {http.request.uri.path} (^|/)\.{1,2}(/|$)|\\|\x00|\x{FFFD}
+			@public file {
+				root {$DROPSITE_SITES_DIR:/srv/sites}/{labels.{$DROPSITE_APPS_LABELS}}
+				try_files /public
 			}
-			handle @bad_path {
-				import platform_404
-			}
-
-			# /_ds/ is reserved for platform routes (milestone 2).
-			handle /_ds/* {
-				import platform_404
+			handle @public {
+				import serve_files "no-cache" "public, max-age=60"
 			}
 
-			# Folders: <path>index.html, never a listing.
-			@folder_index {
-				path */
-				file {
-					try_files {path}index.html
-				}
-			}
-			handle @folder_index {
-				rewrite * {path}index.html
-				header Content-Type "text/html; charset=utf-8"
-				header Cache-Control "no-cache"
-				file_server
-			}
-
-			@file {
-				not path */
-				file {
-					try_files {path}
-				}
-			}
-			handle @file {
-				header Content-Type {ctype}
-				header Cache-Control {cache}
-				file_server
-			}
-
-			# /docs when docs/index.html exists: 308 to /docs/ with the query.
-			@folder_no_slash {
-				not path */
-				file {
-					try_files {path}/index.html
-				}
-			}
-			handle @folder_no_slash {
-				redir {raw_path}/{raw_query} 308
-			}
-
-			@site_404 file {
-				try_files /404.html
-			}
-			handle @site_404 {
-				rewrite * /404.html
-				header Content-Type "text/html; charset=utf-8"
-				header Cache-Control "no-cache"
-				file_server {
-					status 404
-				}
-			}
-
+			# Private and signed-in sites: the server checks the site session
+			# (and access) first. Without a session it answers 302 to
+			# /_ds/login, for every path, so nothing reveals which files exist.
 			handle {
-				import platform_404
+				route {
+					@not_read not method GET HEAD
+					handle @not_read {
+						header Allow "GET, HEAD"
+						respond 405
+					}
+					forward_auth {$DROPSITE_EDGE_CHECK:server:3001} {
+						uri /edge-check
+					}
+					import serve_files "private, no-cache" "private, max-age=60"
+				}
 			}
 		}
 	}
 
 	handle {
 		import platform_404
+	}
+
+	# The edge check could not run (the server is down): a non-public site is
+	# never served without it.
+	handle_errors {
+		header {
+			X-Content-Type-Options "nosniff"
+			Referrer-Policy "strict-origin-when-cross-origin"
+			-Server
+		}
+		@unavailable {
+			not host {$DROPSITE_API_HOST}
+			expression `{err.status_code} >= 502 && {err.status_code} <= 504`
+		}
+		handle @unavailable {
+			header Content-Type "text/html; charset=utf-8"
+			header Cache-Control "no-store"
+			respond <<HTML
+				<!doctype html>
+				<html lang="en">
+				<head><meta charset="utf-8"><title>Temporarily unavailable</title></head>
+				<body><h1>Temporarily unavailable</h1><p>This site cannot be opened right now. Try again in a moment.</p></body>
+				</html>
+				HTML 503
+		}
 	}
 }

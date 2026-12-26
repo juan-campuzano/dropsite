@@ -73,3 +73,23 @@ export function page(title: string, body: Raw): string {
       </body>
     </html>`.value;
 }
+
+/**
+ * The platform 404, byte for byte the page the Docker edge answers
+ * (deploy/docker/Caddyfile, `platform_404`), so that a name the server
+ * answers for cannot be told from one the edge answers for.
+ */
+export const PLATFORM_404_HTML =
+  '<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Not found</title></head>\n<body><h1>Not found</h1><p>There is no site or page at this address.</p></body>\n</html>';
+
+/** The platform 404 as a response, with the edge's headers. */
+export function platform404Response(): Response {
+  return new Response(PLATFORM_404_HTML, {
+    status: 404,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-cache",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}

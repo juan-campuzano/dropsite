@@ -10,6 +10,7 @@ import {
   finalize,
   sha,
   type DeployJson,
+  PUBLIC,
 } from "../src/deploy.js";
 import { edgeGet } from "../src/edge.js";
 import { describeProfile } from "../src/profiles.js";
@@ -17,7 +18,7 @@ import { describeProfile } from "../src/profiles.js";
 async function freshSite(): Promise<{ ana: TestUser; site: string }> {
   const ana = newUser("Ana");
   const site = uniqueName("dep");
-  expect((await claim(ana, site)).status).toBe(201);
+  expect((await claim(ana, site, PUBLIC)).status).toBe(201);
   return { ana, site };
 }
 const getDeploy = async (ana: TestUser, site: string, id: string) =>
@@ -204,7 +205,7 @@ describeProfile("default", "deploys", () => {
   test("M1-DEPLOY-015 a deploy of another site answers 404 deploy_not_found", async () => {
     const { ana, site } = await freshSite();
     const other = uniqueName("other");
-    await claim(ana, other);
+    await claim(ana, other, PUBLIC);
     const created = await createDeploy(ana, other, [entry("a.txt", "a")]);
     const get = await api("GET", `/sites/${site}/deploys/${created.body.id}`, {
       token: ana.token,

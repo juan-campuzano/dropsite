@@ -9,6 +9,7 @@ import {
   entry,
   finalize,
   sha,
+  PUBLIC,
 } from "../src/deploy.js";
 import { edgeGet } from "../src/edge.js";
 import { describeProfile } from "../src/profiles.js";
@@ -18,7 +19,7 @@ const MiB = 1024 * 1024;
 async function freshSite(): Promise<{ ana: TestUser; site: string }> {
   const ana = newUser("Ana");
   const site = uniqueName("pu");
-  expect((await claim(ana, site)).status).toBe(201);
+  expect((await claim(ana, site, PUBLIC)).status).toBe(201);
   return { ana, site };
 }
 
@@ -278,9 +279,9 @@ describeProfile("tight", "configured limits", () => {
 
   test("M1-LIMIT-006 with 2 claims per hour, the third answers 429", async () => {
     const ana = newUser("Ana");
-    expect((await claim(ana, uniqueName("c1"))).status).toBe(201);
-    expect((await claim(ana, uniqueName("c2"))).status).toBe(201);
-    const res = await claim(ana, uniqueName("c3"));
+    expect((await claim(ana, uniqueName("c1"), PUBLIC)).status).toBe(201);
+    expect((await claim(ana, uniqueName("c2"), PUBLIC)).status).toBe(201);
+    const res = await claim(ana, uniqueName("c3"), PUBLIC);
     expect(res.status).toBe(429);
     expect(res.body.error.code).toBe("rate_limited");
   });

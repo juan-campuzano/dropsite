@@ -227,7 +227,8 @@ Unless a criterion says otherwise:
   `/..%2f..%2fetc/passwd`, `/a/%2e%2e/index.html` and a path with `%00`, then
   each answer is `404` and never contains a file outside the site.
 - **M1-EDGE-008** Given a live site, when requesting `/_ds/` and
-  `/_ds/callback`, then each answer is the platform 404.
+  `/_ds/nothing` (`/_ds/callback` before milestone 2, which made it a
+  platform route), then each answer is the platform 404.
 - **M1-EDGE-009** When sending `POST`, `PUT` and `DELETE` to a site, then each
   answer is `405` with `Allow: GET, HEAD`.
 - **M1-EDGE-010** When sending `HEAD /`, then the status and headers equal

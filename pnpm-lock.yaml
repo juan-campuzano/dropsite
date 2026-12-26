@@ -171,6 +171,9 @@ importers:
       '@dropsite/server':
         specifier: workspace:*
         version: link:../server
+      '@hono/node-server':
+        specifier: ^1.19.20
+        version: 1.19.20(hono@4.13.28)
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8

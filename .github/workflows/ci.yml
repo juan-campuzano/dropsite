@@ -91,7 +91,8 @@ jobs:
           docker run -d --name edge --network host \
             -e DROPSITE_LISTEN=:18080 \
             -e DROPSITE_RESERVED_NAMES=medium \
-            -e DROPSITE_SERVER=127.0.0.1:9 \
+            -e DROPSITE_SERVER=127.0.0.1:18301 \
+            -e DROPSITE_EDGE_CHECK=127.0.0.1:18302 \
             -v "$PWD/deploy/docker:/etc/caddy:ro" \
             -v "$RUNNER_TEMP/sites:/srv/sites:ro" \
             caddy:2 sh /etc/caddy/caddy-entrypoint.sh
