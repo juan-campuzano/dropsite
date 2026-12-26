@@ -252,4 +252,56 @@ CREATE POLICY collections_isolation ON collections
   WITH CHECK (site_id = current_setting('dropsite.site_id', true));
 `,
   },
+  {
+    version: 5,
+    name: "user file records with row-level security",
+    sql: `
+-- Expiring pending uploads is the one job that spans sites. It runs as its own
+-- role, which no policy lets see anything but pending file records.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dropsite_maintenance') THEN
+    BEGIN
+      CREATE ROLE dropsite_maintenance NOLOGIN NOBYPASSRLS;
+    EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+    END;
+  END IF;
+  IF NOT pg_has_role(current_user, 'dropsite_maintenance', 'MEMBER') THEN
+    EXECUTE format('GRANT dropsite_maintenance TO %I', current_user);
+  END IF;
+  EXECUTE format('GRANT USAGE ON SCHEMA %I TO dropsite_maintenance', current_schema());
+END
+$$;
+
+CREATE TABLE files (
+  site_id       text NOT NULL,
+  id            text COLLATE "C" NOT NULL,
+  site          text NOT NULL,
+  name          text NOT NULL,
+  size          bigint NOT NULL CHECK (size >= 0),
+  content_type  text NOT NULL,
+  sha256        text NOT NULL,
+  owner_id      text NOT NULL,
+  status        text NOT NULL CHECK (status IN ('pending', 'ready')),
+  created_at    timestamptz NOT NULL,
+  PRIMARY KEY (site_id, id)
+);
+CREATE INDEX files_listing_idx ON files (site_id, status, created_at, id);
+CREATE INDEX files_pending_idx ON files (created_at) WHERE status = 'pending';
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON files TO dropsite_data;
+GRANT SELECT, DELETE ON files TO dropsite_maintenance;
+
+ALTER TABLE files ENABLE ROW LEVEL SECURITY;
+ALTER TABLE files FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY files_isolation ON files
+  USING (site_id = current_setting('dropsite.site_id', true))
+  WITH CHECK (site_id = current_setting('dropsite.site_id', true));
+
+CREATE POLICY files_expiry ON files FOR ALL TO dropsite_maintenance
+  USING (status = 'pending')
+  WITH CHECK (false);
+`,
+  },
 ];

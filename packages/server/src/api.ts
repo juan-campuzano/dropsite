@@ -10,6 +10,7 @@ import { createRateLimiter } from "./rate-limit.js";
 import { accessRoutes } from "./routes/access.js";
 import { deployRoutes } from "./routes/deploys.js";
 import { documentRoutes } from "./routes/documents.js";
+import { fileRoutes } from "./routes/files.js";
 import { meRoutes } from "./routes/me.js";
 import { siteRoutes } from "./routes/sites.js";
 import { siteSignInRoutes } from "./routes/site-sign-in.js";
@@ -55,6 +56,8 @@ export function createApi(deps: ApiDependencies): ApiApp {
         registry: deps.registry,
         siteAuth,
         clock,
+        database: deps.database,
+        storage: deps.storage,
       });
       platformRoutes(app, {
         config: deps.config,
@@ -74,7 +77,9 @@ export function createApi(deps: ApiDependencies): ApiApp {
         }),
       );
       uploadRoutes(api, {
+        config: deps.config,
         registry: deps.registry,
+        database: deps.database,
         storage: deps.storage,
         clock,
       });
@@ -100,6 +105,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
       deployRoutes(api, routeDeps);
       accessRoutes(api, routeDeps);
       documentRoutes(api, routeDeps);
+      fileRoutes(api, routeDeps);
     },
   });
 }

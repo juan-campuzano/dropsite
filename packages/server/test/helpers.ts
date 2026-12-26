@@ -22,7 +22,7 @@ export interface ErrorJson {
 
 import { createApi } from "../src/api.js";
 import type { Config as _Config } from "../src/config.js";
-import type { Registry, SiteStorage } from "../src/ports.js";
+import type { Database, Registry, SiteStorage } from "../src/ports.js";
 import {
   createMemoryAuth,
   createMemoryDatabase,
@@ -54,6 +54,7 @@ export interface TestApi {
   config: _Config;
   /** The memory storage, unless the test passed its own storage. */
   storage: MemoryStorage;
+  database: Database;
   ana: { id: string; token: string };
   ben: { id: string; token: string };
   /** Sends a request as `as` (a token), with a JSON body when given. */
@@ -114,6 +115,7 @@ export async function testApi(
     auth,
     clock,
     config,
+    database,
     storage: memory,
     ...users,
     call(method, path, as, body) {

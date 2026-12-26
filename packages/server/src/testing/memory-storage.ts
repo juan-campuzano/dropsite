@@ -1,17 +1,20 @@
 import { createHash, randomBytes } from "node:crypto";
 import { ApiError } from "../errors.js";
-import type { BlobRef, SiteFile, SiteStorage } from "../ports.js";
+import type { BlobRef, SiteFile, SiteStorage, UploadTarget } from "../ports.js";
 
 interface SiteState {
   live: { deployId: string; files: SiteFile[] } | null;
   blobs: Map<string, Uint8Array>;
   staging: Map<string, Map<string, Uint8Array>>;
+  /** User files by id: staged until committed. */
+  files: Map<string, { bytes: Uint8Array; committed: boolean }>;
 }
 
 export interface MemoryStorage extends SiteStorage {
   acceptUpload: NonNullable<SiteStorage["acceptUpload"]>;
+  uploadTarget: NonNullable<SiteStorage["uploadTarget"]>;
   /** The bytes served at `path` of the site's live version, or undefined. */
-  readFile(site: string, path: string): Uint8Array | undefined;
+  servedFile(site: string, path: string): Uint8Array | undefined;
   liveDeployId(site: string): string | null;
   /** Whether the edge would serve the site as public (the storage-fs marker). */
   isPublic(site: string): boolean;
@@ -31,8 +34,7 @@ export function createMemoryStorage(options: {
   const tokens = new Map<
     string,
     {
-      site: string;
-      deployId: string;
+      target: UploadTarget;
       hash: string;
       size: number;
       expiresAt: Date;
@@ -43,7 +45,12 @@ export function createMemoryStorage(options: {
     if (!s)
       sites.set(
         site,
-        (s = { live: null, blobs: new Map(), staging: new Map() }),
+        (s = {
+          live: null,
+          blobs: new Map(),
+          staging: new Map(),
+          files: new Map(),
+        }),
       );
     return s;
   };
@@ -56,8 +63,7 @@ export function createMemoryStorage(options: {
     async signUpload(site, deployId, blob, { expiresAt }) {
       const token = randomBytes(24).toString("base64url");
       tokens.set(token, {
-        site,
-        deployId,
+        target: { kind: "deploy", site, deployId },
         hash: blob.hash,
         size: blob.size,
         expiresAt,
@@ -70,7 +76,55 @@ export function createMemoryStorage(options: {
       };
     },
 
-    async acceptUpload(uploadToken, body, isDeployPending) {
+    uploadTarget(uploadToken) {
+      const claims = tokens.get(uploadToken);
+      if (!claims || clock().getTime() >= claims.expiresAt.getTime())
+        return null;
+      return structuredClone(claims.target);
+    },
+
+    async signFileUpload(site, siteId, fileId, blob, { expiresAt }) {
+      const token = randomBytes(24).toString("base64url");
+      tokens.set(token, {
+        target: { kind: "file", site, siteId, fileId },
+        hash: blob.hash,
+        size: blob.size,
+        expiresAt,
+      });
+      return {
+        url: `${options.apiBaseUrl}/uploads/${token}`,
+        method: "PUT",
+        headers: { "content-type": blob.contentType },
+        expiresAt: expiresAt.toISOString(),
+      };
+    },
+
+    async statFile(site, fileId) {
+      const file = sites.get(site)?.files.get(fileId);
+      return file
+        ? {
+            size: file.bytes.byteLength,
+            hash: createHash("sha256").update(file.bytes).digest("hex"),
+          }
+        : null;
+    },
+
+    async commitFile(site, fileId) {
+      const file = sites.get(site)?.files.get(fileId);
+      if (file) file.committed = true;
+    },
+
+    async readFile(site, fileId) {
+      const file = sites.get(site)?.files.get(fileId);
+      if (!file?.committed) return null;
+      return new Response(new Uint8Array(file.bytes)).body!;
+    },
+
+    async deleteFile(site, fileId) {
+      sites.get(site)?.files.delete(fileId);
+    },
+
+    async acceptUpload(uploadToken, body, isPending) {
       const claims = tokens.get(uploadToken);
       if (!claims || clock().getTime() >= claims.expiresAt.getTime()) {
         throw new ApiError(
@@ -78,10 +132,10 @@ export function createMemoryStorage(options: {
           "The upload URL is not valid or has expired.",
         );
       }
-      if (!(await isDeployPending(claims.site, claims.deployId))) {
+      if (!(await isPending(claims.target))) {
         throw new ApiError(
           "upload_expired",
-          "The deploy is no longer pending.",
+          "The deploy or file is no longer pending.",
         );
       }
       const chunks: Uint8Array[] = [];
@@ -109,9 +163,18 @@ export function createMemoryStorage(options: {
           "The upload has the wrong SHA-256.",
         );
       }
-      const s = state(claims.site);
-      let staged = s.staging.get(claims.deployId);
-      if (!staged) s.staging.set(claims.deployId, (staged = new Map()));
+      const target = claims.target;
+      const s = state(target.site);
+      if (target.kind === "file") {
+        if (!s.files.has(target.fileId))
+          s.files.set(target.fileId, {
+            bytes: new Uint8Array(bytes),
+            committed: false,
+          });
+        return;
+      }
+      let staged = s.staging.get(target.deployId);
+      if (!staged) s.staging.set(target.deployId, (staged = new Map()));
       if (!staged.has(claims.hash))
         staged.set(claims.hash, new Uint8Array(bytes));
     },
@@ -159,7 +222,7 @@ export function createMemoryStorage(options: {
       return publicSites.has(site);
     },
 
-    readFile(site, path) {
+    servedFile(site, path) {
       const s = sites.get(site);
       const file = s?.live?.files.find((f) => f.path === path);
       return file ? s!.blobs.get(file.hash) : undefined;

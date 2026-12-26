@@ -9,6 +9,7 @@ import type {
   DataScope,
   Database,
   DocumentRecord,
+  FileRecord,
   Page,
   UpdateDocumentResult,
 } from "../ports.js";
@@ -30,8 +31,21 @@ function compare(a: DocumentRecord, b: DocumentRecord): number {
   );
 }
 
-const notYet = () =>
-  Promise.reject(new Error("memory database: files arrive with #44"));
+interface StoredFileRecord extends FileRecord {
+  site: string;
+}
+
+function compareFiles(a: FileRecord, b: FileRecord): number {
+  return (
+    a.createdAt.localeCompare(b.createdAt) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
+}
+
+const publicFile = (file: StoredFileRecord): FileRecord => {
+  const { site: _site, ...rest } = file;
+  return clone(rest);
+};
 
 /**
  * In-memory `Database` for tests: one map of documents per site incarnation,
@@ -39,6 +53,12 @@ const notYet = () =>
  */
 export function createMemoryDatabase(): Database {
   const sites = new Map<string, Map<string, DocumentRecord>>();
+  const files = new Map<string, Map<string, StoredFileRecord>>();
+  const filesOf = (siteId: string) => {
+    let map = files.get(siteId);
+    if (!map) files.set(siteId, (map = new Map()));
+    return map;
+  };
   const docsOf = (siteId: string) => {
     let docs = sites.get(siteId);
     if (!docs) sites.set(siteId, (docs = new Map()));
@@ -169,15 +189,86 @@ export function createMemoryDatabase(): Database {
         .map(([name, documentCount]) => ({ name, documentCount }));
     },
 
-    createFile: notYet,
-    getFile: notYet,
-    listFiles: notYet,
-    markFileReady: notYet,
-    deleteFileRecord: notYet,
-    expirePendingFiles: notYet,
+    async createFile(scope, file, { maxSiteBytes, maxFiles }) {
+      const map = filesOf(scope.siteId);
+      if (map.size >= maxFiles)
+        return {
+          kind: "quota_exceeded",
+          limit: "maxFilesPerSite",
+          max: maxFiles,
+        };
+      const used = [...map.values()].reduce((sum, f) => sum + f.size, 0);
+      if (used + file.size > maxSiteBytes)
+        return {
+          kind: "quota_exceeded",
+          limit: "maxSiteUploadBytes",
+          max: maxSiteBytes,
+        };
+      const stored: StoredFileRecord = { ...clone(file), status: "pending" };
+      map.set(file.id, stored);
+      return { kind: "created", file: publicFile(stored) };
+    },
+
+    async getFile(scope, id) {
+      const file = files.get(scope.siteId)?.get(id);
+      return file ? publicFile(file) : null;
+    },
+
+    async listFiles(scope, page) {
+      const after = page.cursor ? decodeCursor(page.cursor) : null;
+      let list = [...(files.get(scope.siteId)?.values() ?? [])].filter(
+        (f) =>
+          f.status === "ready" &&
+          (page.ownerId === undefined || f.ownerId === page.ownerId),
+      );
+      list.sort(compareFiles).reverse();
+      if (after)
+        list = list.filter(
+          (f) => compareFiles(f, after as unknown as FileRecord) < 0,
+        );
+      const items = list.slice(0, page.limit).map(publicFile);
+      const last = items.at(-1);
+      return list.length > page.limit && last
+        ? {
+            items,
+            nextCursor: encodeCursor({
+              createdAt: last.createdAt,
+              id: last.id,
+            }),
+          }
+        : { items };
+    },
+
+    async markFileReady(scope, id) {
+      const file = files.get(scope.siteId)?.get(id);
+      if (!file) return null;
+      file.status = "ready";
+      return publicFile(file);
+    },
+
+    async deleteFileRecord(scope, id) {
+      return files.get(scope.siteId)?.delete(id) ?? false;
+    },
+
+    async expirePendingFiles({ before }) {
+      const expired: { siteId: string; site: string; id: string }[] = [];
+      for (const [siteId, map] of files) {
+        for (const file of [...map.values()]) {
+          if (
+            file.status === "pending" &&
+            new Date(file.createdAt).getTime() < before.getTime()
+          ) {
+            map.delete(file.id);
+            expired.push({ siteId, site: file.site, id: file.id });
+          }
+        }
+      }
+      return expired;
+    },
 
     async deleteSiteData(siteId) {
       sites.delete(siteId);
+      files.delete(siteId);
     },
   };
 }

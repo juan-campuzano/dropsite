@@ -2,6 +2,7 @@ import { serve } from "@hono/node-server";
 import {
   createApi,
   createEdgeCheckApp,
+  expirePendingFiles,
   ConfigError,
   createJsonLogger,
   loadConfig,
@@ -136,8 +137,27 @@ async function main(argv: string[]): Promise<number> {
     (info) => logger.info("listening_internal", { port: info.port }),
   );
 
+  // Pending user files that were never completed expire after an hour
+  // (spec/milestone-2/files.md); creating a file also sweeps them.
+  const sweep = setInterval(
+    () => {
+      expirePendingFiles({ config, database, storage, clock: () => new Date() })
+        .then((count) => {
+          if (count > 0) logger.info("pending_files_expired", { count });
+        })
+        .catch((error: Error) =>
+          logger.error("pending_files_expiry_failed", {
+            message: error.message,
+          }),
+        );
+    },
+    5 * 60 * 1000,
+  );
+  sweep.unref();
+
   await new Promise<void>((resolve) => {
     const shutdown = () => {
+      clearInterval(sweep);
       internal.close();
       server.close(() => resolve());
     };

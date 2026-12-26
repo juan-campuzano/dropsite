@@ -110,7 +110,9 @@ export function createApp(options: AppOptions): ApiApp {
     c.set("requestId", requestId);
     await next();
     c.header("X-Request-Id", requestId);
-    c.header("Cache-Control", "no-store");
+    // Everything is no-store unless a route chose otherwise (user files).
+    if (!c.res.headers.has("Cache-Control"))
+      c.header("Cache-Control", "no-store");
     logger.info("request", {
       requestId,
       method: c.req.method,
