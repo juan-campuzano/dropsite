@@ -21,3 +21,4 @@ export * from "./site-auth.js";
 export { createEdgeCheckApp } from "./edge-check.js";
 export type { EdgeCheckDependencies } from "./edge-check.js";
 export * from "./documents.js";
+export { expirePendingFiles } from "./routes/files.js";

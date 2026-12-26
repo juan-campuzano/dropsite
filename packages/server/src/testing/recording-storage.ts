@@ -27,5 +27,10 @@ export function createRecordingStorage(): SiteStorage & {
     setVisibility: async (site, value) => {
       visibility.set(site, value);
     },
+    signFileUpload: unused,
+    statFile: async () => null,
+    commitFile: unused,
+    readFile: async () => null,
+    deleteFile: async () => {},
   };
 }

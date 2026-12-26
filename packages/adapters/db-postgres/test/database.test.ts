@@ -71,7 +71,7 @@ if (url) {
   describeDatabaseContract("db-postgres", freshDatabase);
 
   describe("db-postgres isolation (spec/milestone-2/data.md#isolation)", () => {
-    const DATA_TABLES = ["documents", "collections"];
+    const DATA_TABLES = ["collections", "documents", "files"];
     let schema: string;
     let client: pg.Client;
 
@@ -103,8 +103,8 @@ if (url) {
       // this admin session only (the table owner is bound by FORCE too).
       await client.query("BEGIN");
       await client.query("SET LOCAL row_security = off");
-      await client.query(`ALTER TABLE documents NO FORCE ROW LEVEL SECURITY`);
-      await client.query(`ALTER TABLE collections NO FORCE ROW LEVEL SECURITY`);
+      for (const table of DATA_TABLES)
+        await client.query(`ALTER TABLE ${table} NO FORCE ROW LEVEL SECURITY`);
       for (const [site, owner, visibility] of [
         ["site_a", "usr_ben", "site"],
         ["site_a", "usr_ben", "owner"],
@@ -119,8 +119,23 @@ if (url) {
       await client.query(
         `INSERT INTO collections (site_id, name, document_count) VALUES ('site_a', 'notes', 2), ('site_b', 'notes', 1)`,
       );
-      await client.query(`ALTER TABLE documents FORCE ROW LEVEL SECURITY`);
-      await client.query(`ALTER TABLE collections FORCE ROW LEVEL SECURITY`);
+      for (const [site, status] of [
+        ["site_a", "ready"],
+        ["site_b", "pending"],
+      ]) {
+        await client.query(
+          `INSERT INTO files (site_id, id, site, name, size, content_type, sha256, owner_id, status, created_at)
+           VALUES ($1, $2, $1, 'x.txt', 1, 'text/plain', $3, 'usr_ben', $4, now())`,
+          [
+            site,
+            `file_${randomBytes(4).toString("hex")}`,
+            "a".repeat(64),
+            status,
+          ],
+        );
+      }
+      for (const table of DATA_TABLES)
+        await client.query(`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`);
       await client.query("COMMIT");
     });
 
@@ -146,14 +161,17 @@ if (url) {
           relforcerowsecurity: true,
         })),
       );
-      const role = await client.query(
-        "SELECT rolbypassrls, rolsuper, rolcanlogin FROM pg_roles WHERE rolname = 'dropsite_data'",
+      const roles = await client.query(
+        "SELECT rolname, rolbypassrls, rolsuper, rolcanlogin FROM pg_roles WHERE rolname IN ('dropsite_data', 'dropsite_maintenance') ORDER BY rolname",
       );
-      expect(role.rows[0]).toEqual({
-        rolbypassrls: false,
-        rolsuper: false,
-        rolcanlogin: false,
-      });
+      expect(roles.rows).toEqual(
+        ["dropsite_data", "dropsite_maintenance"].map((rolname) => ({
+          rolname,
+          rolbypassrls: false,
+          rolsuper: false,
+          rolcanlogin: false,
+        })),
+      );
     });
 
     test("M2-ISO-003 a query with no WHERE clause sees only the set site's rows, and none without a site", async () => {
@@ -225,6 +243,23 @@ if (url) {
           "INSERT INTO collections (site_id, name, document_count) VALUES ('site_b', 'x', 1)",
         ),
       ).rejects.toThrow(/row-level security/);
+      await expect(
+        asDataRole(settings, "UPDATE files SET site_id = 'site_b'"),
+      ).rejects.toThrow(/row-level security/);
+    });
+
+    test("the maintenance role sees only pending file records, and no documents", async () => {
+      await client.query("BEGIN");
+      try {
+        await client.query("SET LOCAL ROLE dropsite_maintenance");
+        const files = await client.query("SELECT status FROM files");
+        expect(files.rows).toEqual([{ status: "pending" }]);
+        await expect(client.query("SELECT * FROM documents")).rejects.toThrow(
+          /permission denied/,
+        );
+      } finally {
+        await client.query("ROLLBACK");
+      }
     });
   });
 } else {

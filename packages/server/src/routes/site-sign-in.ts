@@ -11,7 +11,14 @@ import {
   siteOrigin,
 } from "../names.js";
 import { html, page, platform404Response } from "../pages.js";
-import type { Auth, Registry, SiteRecord, User } from "../ports.js";
+import type {
+  Auth,
+  Database,
+  Registry,
+  SiteRecord,
+  SiteStorage,
+  User,
+} from "../ports.js";
 import { randomToken, s256, type SiteAuth } from "../site-auth.js";
 import { hashToken } from "../tokens.js";
 import { htmlResponse, redirect, safeNext } from "./platform.js";
@@ -22,7 +29,26 @@ export interface SiteSignInDependencies {
   registry: Registry;
   siteAuth: SiteAuth;
   clock: () => Date;
+  /** For serving user files at `/_ds/files/` (spec/milestone-2/files.md#serving). */
+  database?: Database;
+  storage?: SiteStorage;
 }
+
+/** Types served inline; everything else is an attachment (spec/milestone-2/files.md#serving). */
+const INLINE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "audio/mpeg",
+  "audio/ogg",
+  "audio/wav",
+  "video/mp4",
+  "video/webm",
+  "application/pdf",
+  "text/plain",
+]);
 
 const FLOW_SECONDS = 600;
 /** A site session older than this is re-issued by the server (spec/milestone-2/site-sign-in.md). */
@@ -289,6 +315,59 @@ export function siteSignInRoutes(
     }
     c.header("Set-Cookie", clearSessionCookie());
     return c.body(null, 204);
+  });
+
+  app.get("/_ds/files/:fileId/:name", async (c) => {
+    const site = await requestSite(c);
+    const { database, storage } = deps;
+    if (!site || !database || !storage) return platform404();
+    let viewer: User | null = null;
+    if (site.visibility !== "public") {
+      const found = await sessionUser(site, getCookie(c, cookies.session));
+      if (!found) {
+        const url = new URL(c.req.url);
+        const location = `/_ds/login?return=${encodeURIComponent(url.pathname + url.search)}`;
+        return redirect(location);
+      }
+      viewer = found.user;
+    }
+    const file = await database.getFile(
+      {
+        siteId: site.id,
+        userId: viewer?.id ?? null,
+        isSiteOwner: viewer?.id === site.ownerId,
+      },
+      c.req.param("fileId"),
+    );
+    if (!file || file.status !== "ready" || c.req.param("name") !== file.name)
+      return platform404();
+    const etag = `"${file.sha256}"`;
+    const headers: Record<string, string> = {
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cache-Control":
+        site.visibility === "public"
+          ? "public, max-age=300"
+          : "private, max-age=300",
+      ETag: etag,
+    };
+    const baseType = file.contentType.split(";")[0]!.trim();
+    if (INLINE_TYPES.has(baseType)) {
+      headers["Content-Type"] =
+        baseType === "text/plain" ? "text/plain; charset=utf-8" : baseType;
+      headers["Content-Disposition"] = "inline";
+    } else {
+      headers["Content-Type"] = "application/octet-stream";
+      headers["Content-Disposition"] =
+        `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`;
+    }
+    const match = c.req.header("if-none-match");
+    if (match && match.split(",").some((tag) => tag.trim() === etag))
+      return new Response(null, { status: 304, headers });
+    const body = await storage.readFile(site.name, file.id);
+    if (!body) return platform404();
+    headers["Content-Length"] = String(file.size);
+    return new Response(body, { status: 200, headers });
   });
 
   app.all("/_ds/*", async (c) => {

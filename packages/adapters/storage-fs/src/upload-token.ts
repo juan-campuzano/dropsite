@@ -1,14 +1,29 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-/** What an upload token binds: one blob of one deploy of one site, until `exp`. */
-export interface UploadClaims {
-  site: string;
-  deployId: string;
-  hash: string;
-  size: number;
-  /** Expiry, in seconds since the epoch. */
-  exp: number;
-}
+/**
+ * What an upload token binds, until `exp`: one blob of one deploy of one
+ * site, or the content of one user file of one site incarnation.
+ */
+export type UploadClaims =
+  | {
+      kind: "deploy";
+      site: string;
+      deployId: string;
+      hash: string;
+      size: number;
+      /** Expiry, in seconds since the epoch. */
+      exp: number;
+    }
+  | {
+      kind: "file";
+      site: string;
+      siteId: string;
+      fileId: string;
+      contentType: string;
+      hash: string;
+      size: number;
+      exp: number;
+    };
 
 function sign(payload: string, secret: string): string {
   return createHmac("sha256", secret)
@@ -21,10 +36,19 @@ export function createUploadToken(
   claims: UploadClaims,
   secret: string,
 ): string {
+  const fields =
+    claims.kind === "deploy"
+      ? { s: claims.site, d: claims.deployId }
+      : {
+          k: "f",
+          s: claims.site,
+          i: claims.siteId,
+          f: claims.fileId,
+          t: claims.contentType,
+        };
   const payload = Buffer.from(
     JSON.stringify({
-      s: claims.site,
-      d: claims.deployId,
+      ...fields,
       h: claims.hash,
       z: claims.size,
       e: claims.exp,
@@ -70,7 +94,6 @@ export function verifyUploadToken(
   const c = raw as Record<string, unknown>;
   if (
     typeof c.s !== "string" ||
-    typeof c.d !== "string" ||
     typeof c.h !== "string" ||
     typeof c.z !== "number" ||
     typeof c.e !== "number"
@@ -78,8 +101,38 @@ export function verifyUploadToken(
     return { ok: false, reason: "malformed" };
   }
   if (now.getTime() >= c.e * 1000) return { ok: false, reason: "expired" };
+  if (c.k === "f") {
+    if (
+      typeof c.i !== "string" ||
+      typeof c.f !== "string" ||
+      typeof c.t !== "string"
+    )
+      return { ok: false, reason: "malformed" };
+    return {
+      ok: true,
+      claims: {
+        kind: "file",
+        site: c.s,
+        siteId: c.i,
+        fileId: c.f,
+        contentType: c.t,
+        hash: c.h,
+        size: c.z,
+        exp: c.e,
+      },
+    };
+  }
+  if (typeof c.d !== "string" || c.k !== undefined)
+    return { ok: false, reason: "malformed" };
   return {
     ok: true,
-    claims: { site: c.s, deployId: c.d, hash: c.h, size: c.z, exp: c.e },
+    claims: {
+      kind: "deploy",
+      site: c.s,
+      deployId: c.d,
+      hash: c.h,
+      size: c.z,
+      exp: c.e,
+    },
   };
 }

@@ -54,15 +54,22 @@ export interface SiteStorage {
   /**
    * Only for adapters whose signed URLs point at the API
    * (`PUT /uploads/{uploadToken}`), such as storage-fs. Verifies the token,
-   * streams the body to staging and checks size and hash. On a refusal it
-   * stops reading and leaves the body unlocked (no cancel); the API drops the
-   * rest so the connection can be reused.
+   * streams the body to staging and checks size and hash. `isPending` says
+   * whether the deploy or user file the token is for still takes uploads; it
+   * is asked before and after the body. On a refusal it stops reading and
+   * leaves the body unlocked (no cancel); the API drops the rest so the
+   * connection can be reused.
    */
   acceptUpload?(
     uploadToken: string,
     body: ReadableStream<Uint8Array>,
-    isDeployPending: (site: SiteName, deployId: string) => Promise<boolean>,
+    isPending: (target: UploadTarget) => Promise<boolean>,
   ): Promise<void>;
+  /**
+   * What a valid, unexpired upload token is for, or null. Lets the API answer
+   * CORS for user-file uploads (spec/milestone-2/site-sign-in.md#cors-on-the-api).
+   */
+  uploadTarget?(uploadToken: string): UploadTarget | null;
   /** Blobs staged so far for a deploy. */
   listStagedBlobs(site: SiteName, deployId: string): Promise<BlobRef[]>;
   /**
@@ -80,6 +87,30 @@ export interface SiteStorage {
    * marker, created with one rename or removed with one unlink).
    */
   setVisibility(site: SiteName, visibility: Visibility): Promise<void>;
+
+  // User files (milestone 2, spec/milestone-2/files.md). They live beside the
+  // site's versions: activating a deploy never touches them, removing the site
+  // removes them.
+
+  /** A URL the client can PUT a user file's content to. */
+  signFileUpload(
+    site: SiteName,
+    siteId: SiteId,
+    fileId: string,
+    blob: BlobRef & { contentType: string },
+    opts: { expiresAt: Date },
+  ): Promise<SignedUpload>;
+  /** Size and SHA-256 of the uploaded content (staged or committed), or null. */
+  statFile(site: SiteName, fileId: string): Promise<StoredFile | null>;
+  /** Moves an uploaded file from staging to its final place. Idempotent. */
+  commitFile(site: SiteName, fileId: string): Promise<void>;
+  /** Streams a committed file, or null. */
+  readFile(
+    site: SiteName,
+    fileId: string,
+  ): Promise<ReadableStream<Uint8Array> | null>;
+  /** Removes a file, staged or committed. Idempotent. */
+  deleteFile(site: SiteName, fileId: string): Promise<void>;
 }
 
 export interface SiteRecord {
@@ -210,12 +241,7 @@ export interface Registry extends RegistryMilestone2 {
 // Milestone 2 (spec/milestone-2/).
 //
 // `Registry` extends `RegistryMilestone2`, `SiteRecord` carries the site
-// incarnation id, and users live in `Auth`. Still to come in the
-// implementation issues:
-//
-// - `SiteStorage` gains every member of `SiteStorageMilestone2`, and
-//   `acceptUpload` takes an `UploadTarget` instead of a deploy-only check:
-//   `acceptUpload?(uploadToken, body, isPending: (target: UploadTarget) => Promise<boolean>)`.
+// incarnation id, users live in `Auth`, and `SiteStorage` stores user files.
 // ---------------------------------------------------------------------------
 
 export type Visibility = SiteRecord["visibility"];
@@ -383,28 +409,6 @@ export interface StoredFile {
   hash: string;
 }
 
-export interface SiteStorageMilestone2 {
-  /** A URL the client can PUT a user file's content to. */
-  signFileUpload(
-    site: SiteName,
-    siteId: SiteId,
-    fileId: string,
-    blob: BlobRef & { contentType: string },
-    opts: { expiresAt: Date; siteOrigin: string },
-  ): Promise<SignedUpload>;
-  /** The stored content of a file, once uploaded with the bound size and hash. */
-  statFile(site: SiteName, fileId: string): Promise<StoredFile | null>;
-  /** Moves an uploaded file from staging to its final place. Idempotent. */
-  commitFile(site: SiteName, fileId: string): Promise<void>;
-  /** Streams a committed file, for adapters whose files the server serves itself. */
-  readFile?(
-    site: SiteName,
-    fileId: string,
-  ): Promise<ReadableStream<Uint8Array> | null>;
-  /** Removes a file, staged or committed. Idempotent. */
-  deleteFile(site: SiteName, fileId: string): Promise<void>;
-}
-
 export interface DocumentRecord<T = unknown> {
   id: string;
   collection: string;
@@ -522,7 +526,7 @@ export interface Database {
   /** Records a pending file, checking the site's byte and count quotas atomically. */
   createFile(
     scope: DataScope,
-    file: Omit<FileRecord, "status">,
+    file: Omit<FileRecord, "status"> & { site: SiteName },
     opts: { maxSiteBytes: number; maxFiles: number },
   ): Promise<CreateFileResult>;
   getFile(scope: DataScope, id: string): Promise<FileRecord | null>;
@@ -629,7 +633,7 @@ export interface AI {
 /** The full set of adapters a deployment wires together. */
 export interface Adapters {
   registry: Registry & RegistryMilestone2;
-  storage: SiteStorage & SiteStorageMilestone2;
+  storage: SiteStorage;
   db: Database;
   auth: Auth;
   realtime: Realtime;

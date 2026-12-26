@@ -17,7 +17,7 @@ async function folder(
   return dir;
 }
 const served = (w: World, site: string, p: string) => {
-  const bytes = w.storage.readFile(site, p);
+  const bytes = w.storage.servedFile(site, p);
   return bytes === undefined ? undefined : Buffer.from(bytes).toString("utf8");
 };
 const deployRequests = (w: World) =>

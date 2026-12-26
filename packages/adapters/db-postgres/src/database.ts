@@ -8,6 +8,7 @@ import {
   type DataScope,
   type Database,
   type DocumentRecord,
+  type FileRecord,
   type Page,
   type UpdateDocumentResult,
 } from "@dropsite/server";
@@ -48,8 +49,30 @@ const toDocument = <T>(row: DocumentRow): DocumentRecord<T> => ({
   updatedAt: row.updated_at.toISOString(),
 });
 
-const notYet = () =>
-  Promise.reject(new Error("db-postgres: files arrive with #44"));
+interface FileRow {
+  id: string;
+  name: string;
+  size: string;
+  content_type: string;
+  sha256: string;
+  owner_id: string;
+  status: "pending" | "ready";
+  created_at: Date;
+}
+
+const toFile = (row: FileRow): FileRecord => ({
+  id: row.id,
+  name: row.name,
+  size: Number(row.size),
+  contentType: row.content_type,
+  sha256: row.sha256,
+  ownerId: row.owner_id,
+  status: row.status,
+  createdAt: row.created_at.toISOString(),
+});
+
+const FILE_COLUMNS =
+  "id, name, size, content_type, sha256, owner_id, status, created_at";
 
 /**
  * `Database` on Postgres (spec/milestone-2/data.md#isolation). Every call
@@ -293,12 +316,134 @@ export function createPostgresDatabase(
       });
     },
 
-    createFile: notYet,
-    getFile: notYet,
-    listFiles: notYet,
-    markFileReady: notYet,
-    deleteFileRecord: notYet,
-    expirePendingFiles: notYet,
+    createFile(scope, file, { maxSiteBytes, maxFiles }) {
+      return scoped(scope, async (client) => {
+        await client.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('dropsite files ' || $1, 0))",
+          [scope.siteId],
+        );
+        const { rows } = await client.query<{ count: string; bytes: string }>(
+          "SELECT count(*) AS count, coalesce(sum(size), 0) AS bytes FROM files WHERE site_id = $1",
+          [scope.siteId],
+        );
+        if (Number(rows[0]!.count) >= maxFiles)
+          return {
+            kind: "quota_exceeded",
+            limit: "maxFilesPerSite",
+            max: maxFiles,
+          };
+        if (Number(rows[0]!.bytes) + file.size > maxSiteBytes)
+          return {
+            kind: "quota_exceeded",
+            limit: "maxSiteUploadBytes",
+            max: maxSiteBytes,
+          };
+        const inserted = await client.query<FileRow>(
+          `INSERT INTO files (site_id, id, site, name, size, content_type, sha256, owner_id, status, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9)
+           RETURNING ${FILE_COLUMNS}`,
+          [
+            scope.siteId,
+            file.id,
+            file.site,
+            file.name,
+            file.size,
+            file.contentType,
+            file.sha256,
+            file.ownerId,
+            file.createdAt,
+          ],
+        );
+        return { kind: "created", file: toFile(inserted.rows[0]!) };
+      });
+    },
+
+    getFile(scope, id) {
+      return scoped(scope, async (client) => {
+        const { rows } = await client.query<FileRow>(
+          `SELECT ${FILE_COLUMNS} FROM files WHERE site_id = $1 AND id = $2`,
+          [scope.siteId, id],
+        );
+        return rows[0] ? toFile(rows[0]) : null;
+      });
+    },
+
+    async listFiles(scope, page) {
+      const after = page.cursor ? decodeCursor(page.cursor) : null;
+      return scoped(scope, async (client) => {
+        const params: unknown[] = [scope.siteId];
+        let where = "site_id = $1 AND status = 'ready'";
+        if (page.ownerId !== undefined) {
+          params.push(page.ownerId);
+          where += ` AND owner_id = $${params.length}`;
+        }
+        if (after) {
+          params.push(after.createdAt, after.id);
+          where += ` AND (created_at, id) < ($${params.length - 1}::timestamptz, $${params.length}::text)`;
+        }
+        params.push(page.limit + 1);
+        const { rows } = await client.query<FileRow>(
+          `SELECT ${FILE_COLUMNS} FROM files WHERE ${where}
+           ORDER BY created_at DESC, id DESC LIMIT $${params.length}`,
+          params,
+        );
+        const items = rows.slice(0, page.limit).map(toFile);
+        const last = items.at(-1);
+        return rows.length > page.limit && last
+          ? {
+              items,
+              nextCursor: encodeCursor({
+                createdAt: last.createdAt,
+                id: last.id,
+              }),
+            }
+          : { items };
+      });
+    },
+
+    markFileReady(scope, id) {
+      return scoped(scope, async (client) => {
+        const { rows } = await client.query<FileRow>(
+          `UPDATE files SET status = 'ready' WHERE site_id = $1 AND id = $2
+           RETURNING ${FILE_COLUMNS}`,
+          [scope.siteId, id],
+        );
+        return rows[0] ? toFile(rows[0]) : null;
+      });
+    },
+
+    deleteFileRecord(scope, id) {
+      return scoped(scope, async (client) => {
+        const { rowCount } = await client.query(
+          "DELETE FROM files WHERE site_id = $1 AND id = $2",
+          [scope.siteId, id],
+        );
+        return (rowCount ?? 0) > 0;
+      });
+    },
+
+    async expirePendingFiles({ before }) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SET LOCAL ROLE dropsite_maintenance");
+        const { rows } = await client.query<{
+          site_id: string;
+          site: string;
+          id: string;
+        }>(
+          "DELETE FROM files WHERE status = 'pending' AND created_at < $1 RETURNING site_id, site, id",
+          [before],
+        );
+        await client.query("COMMIT");
+        return rows.map((r) => ({ siteId: r.site_id, site: r.site, id: r.id }));
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
 
     deleteSiteData(siteId) {
       return scoped(
@@ -311,6 +456,7 @@ export function createPostgresDatabase(
           await client.query("DELETE FROM collections WHERE site_id = $1", [
             siteId,
           ]);
+          await client.query("DELETE FROM files WHERE site_id = $1", [siteId]);
         },
       );
     },

@@ -79,7 +79,7 @@ describe("deploys API", () => {
     return { created, finalized: (await res.json()) as DeployJson };
   }
   const servedText = (path: string, site = "my-site") => {
-    const bytes = t.storage.readFile(site, path);
+    const bytes = t.storage.servedFile(site, path);
     return bytes === undefined ? undefined : decoder.decode(bytes);
   };
 

@@ -787,13 +787,166 @@ describe("visibility marker (spec/milestone-2/docker.md)", () => {
     expect(await exists(marker("new-site"))).toBe(true);
   });
 
-  test("M2-FS-004 removeSite removes the marker with the rest of the site", async () => {
+  test("M2-FS-004 removeSite removes the marker, files and staged files with the rest of the site", async () => {
     await deploy("my-site", "dep_1", [file("index.html", "hi")]);
     await storage.setVisibility("my-site", "public");
+    await uploadFile("my-site", "file_kept", "picture");
+    await storage.commitFile("my-site", "file_kept");
+    await uploadFile("my-site", "file_staged", "pending");
     await storage.removeSite("my-site");
     await storage.idle();
     expect(await exists(path.join(root, "my-site"))).toBe(false);
     expect(await exists(path.join(root, ".trash"))).toBe(true);
     expect(await fs.readdir(path.join(root, ".trash"))).toEqual([]);
+  });
+});
+
+const filePending = async () => true;
+
+/** Uploads `content` as user file `fileId` of `site` (site id `sid_<site>`). */
+async function uploadFile(
+  site: string,
+  fileId: string,
+  content: string,
+  isPending: (target: unknown) => Promise<boolean> = filePending,
+) {
+  const signed = await storage.signFileUpload(
+    site,
+    `sid_${site}`,
+    fileId,
+    {
+      hash: sha(content),
+      size: Buffer.byteLength(content),
+      contentType: "image/png",
+    },
+    { expiresAt: new Date(now.getTime() + 3600_000) },
+  );
+  await storage.acceptUpload(tokenOf(signed.url), streamOf(content), isPending);
+  return signed;
+}
+
+describe("user files (spec/milestone-2/files.md#storage)", () => {
+  const readAll = async (stream: ReadableStream<Uint8Array> | null) =>
+    stream
+      ? Buffer.from(await new Response(stream).arrayBuffer()).toString()
+      : null;
+
+  test("a file is staged, committed, read and deleted", async () => {
+    const signed = await uploadFile("my-site", "file_a1", "cat bytes");
+    expect(signed.headers).toEqual({ "content-type": "image/png" });
+    expect(await storage.statFile("my-site", "file_a1")).toEqual({
+      size: 9,
+      hash: sha("cat bytes"),
+    });
+    expect(await storage.readFile("my-site", "file_a1")).toBeNull();
+    await storage.commitFile("my-site", "file_a1");
+    await storage.commitFile("my-site", "file_a1");
+    expect(await readAll(await storage.readFile("my-site", "file_a1"))).toBe(
+      "cat bytes",
+    );
+    expect(await storage.statFile("my-site", "file_a1")).toEqual({
+      size: 9,
+      hash: sha("cat bytes"),
+    });
+    await storage.deleteFile("my-site", "file_a1");
+    expect(await storage.readFile("my-site", "file_a1")).toBeNull();
+    expect(await storage.statFile("my-site", "file_a1")).toBeNull();
+  });
+
+  test("M2-FS-002 user files live outside versions and survive new deploys and garbage collection", async () => {
+    await deploy("my-site", "dep_1", [file("index.html", "one")]);
+    await uploadFile("my-site", "file_keep", "keep me");
+    await storage.commitFile("my-site", "file_keep");
+    expect(
+      (await listTree(path.join(root, "my-site"))).filter((p) =>
+        p.includes("file_keep"),
+      ),
+    ).toEqual([path.join("files", "file_keep")]);
+    await deploy("my-site", "dep_2", [file("index.html", "two")]);
+    await storage.collectGarbage("my-site");
+    expect(await readAll(await storage.readFile("my-site", "file_keep"))).toBe(
+      "keep me",
+    );
+  });
+
+  test("M2-FS-003 a file upload token for site A is refused by site B's pending check, writing nothing under B", async () => {
+    const onlyB = async (target: unknown) =>
+      (target as { site: string }).site === "site-b";
+    await expect(
+      uploadFile("site-a", "file_x", "data", onlyB),
+    ).rejects.toMatchObject({ code: "upload_expired" });
+    expect(await fs.readdir(root)).not.toContain("site-b");
+    expect(await storage.statFile("site-a", "file_x")).toBeNull();
+  });
+
+  test("the pending check sees the file target, and a file token stages nothing for deploys", async () => {
+    const seen: unknown[] = [];
+    await uploadFile("my-site", "file_t", "abc", async (target) => {
+      seen.push(target);
+      return true;
+    });
+    expect(seen).toEqual([
+      {
+        kind: "file",
+        site: "my-site",
+        siteId: "sid_my-site",
+        fileId: "file_t",
+      },
+      {
+        kind: "file",
+        site: "my-site",
+        siteId: "sid_my-site",
+        fileId: "file_t",
+      },
+    ]);
+    expect(await listTree(path.join(root, "my-site"))).toEqual([
+      "files-staging",
+      path.join("files-staging", "file_t"),
+    ]);
+  });
+
+  test("uploadTarget reads valid tokens only", async () => {
+    const signed = await storage.signFileUpload(
+      "my-site",
+      "sid_1",
+      "file_u",
+      { hash: sha("x"), size: 1, contentType: "text/plain" },
+      { expiresAt: new Date(now.getTime() + 60_000) },
+    );
+    const token = tokenOf(signed.url);
+    expect(storage.uploadTarget(token)).toEqual({
+      kind: "file",
+      site: "my-site",
+      siteId: "sid_1",
+      fileId: "file_u",
+    });
+    const deploySigned = await storage.signUpload(
+      "my-site",
+      "dep_1",
+      { hash: sha("x"), size: 1 },
+      { expiresAt: new Date(now.getTime() + 60_000) },
+    );
+    expect(storage.uploadTarget(tokenOf(deploySigned.url))).toEqual({
+      kind: "deploy",
+      site: "my-site",
+      deployId: "dep_1",
+    });
+    expect(storage.uploadTarget(token.slice(0, -1) + "A")).toBeNull();
+    now = new Date(now.getTime() + 120_000);
+    expect(storage.uploadTarget(token)).toBeNull();
+  });
+
+  test("a wrong body is refused and leaves nothing staged", async () => {
+    const signed = await storage.signFileUpload(
+      "my-site",
+      "sid_1",
+      "file_w",
+      { hash: sha("right"), size: 5, contentType: "image/png" },
+      { expiresAt: new Date(now.getTime() + 60_000) },
+    );
+    await expect(
+      storage.acceptUpload(tokenOf(signed.url), streamOf("wrong"), filePending),
+    ).rejects.toMatchObject({ code: "hash_mismatch" });
+    expect(await storage.statFile("my-site", "file_w")).toBeNull();
   });
 });

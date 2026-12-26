@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, createReadStream } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { Readable } from "node:stream";
 import {
   ApiError,
   DEPLOY_ID_PATTERN,
@@ -12,6 +13,7 @@ import {
   type SignedUpload,
   type SiteFile,
   type SiteStorage,
+  type UploadTarget,
 } from "@dropsite/server";
 import { createUploadToken, verifyUploadToken } from "./upload-token.js";
 
@@ -34,6 +36,7 @@ export interface StorageFsOptions {
 
 export interface StorageFs extends SiteStorage {
   acceptUpload: NonNullable<SiteStorage["acceptUpload"]>;
+  uploadTarget: NonNullable<SiteStorage["uploadTarget"]>;
   /** Removes versions, blobs and staging that the live version does not need. */
   collectGarbage(site: string): Promise<void>;
   /** Runs scheduled garbage collection now and resolves when all background work is done. */
@@ -43,6 +46,8 @@ export interface StorageFs extends SiteStorage {
 }
 
 const TMP_PREFIX = ".tmp-";
+/** Server-made file ids: `file_` and base64url characters. */
+const FILE_ID_PATTERN = /^file_[A-Za-z0-9_-]{1,64}$/;
 const tmpName = () => `${TMP_PREFIX}${randomBytes(8).toString("hex")}`;
 
 async function exists(p: string): Promise<boolean> {
@@ -65,6 +70,8 @@ async function exists(p: string): Promise<boolean> {
  * <root>/<site>/staging/<deployId>/<hash>         uploads of a pending deploy
  * <root>/<site>/blobs/<hash>                      content-addressed store
  * <root>/<site>/public                            empty marker, only while the site is public
+ * <root>/<site>/files/<fileId>                     user files, outside versions/
+ * <root>/<site>/files-staging/<fileId>             uploads of pending user files
  * <root>/.trash/                                  deleted sites, removed in the background
  * ```
  */
@@ -105,6 +112,11 @@ export function createStorageFsAdapter(options: StorageFsOptions): StorageFs {
         `storage-fs: invalid deploy id ${JSON.stringify(deployId)}`,
       );
     return deployId;
+  };
+  const checkFileId = (fileId: string) => {
+    if (!FILE_ID_PATTERN.test(fileId))
+      throw new Error(`storage-fs: invalid file id ${JSON.stringify(fileId)}`);
+    return fileId;
   };
   const checkHash = (hash: string) => {
     if (!SHA256_PATTERN.test(hash))
@@ -232,6 +244,7 @@ export function createStorageFsAdapter(options: StorageFsOptions): StorageFs {
       checkHash(blob.hash);
       const token = createUploadToken(
         {
+          kind: "deploy",
           site,
           deployId,
           hash: blob.hash,
@@ -248,7 +261,93 @@ export function createStorageFsAdapter(options: StorageFsOptions): StorageFs {
       };
     },
 
-    async acceptUpload(uploadToken, body, isDeployPending) {
+    uploadTarget(uploadToken) {
+      const verified = verifyUploadToken(
+        uploadToken,
+        options.uploadSecret,
+        clock(),
+      );
+      if (!verified.ok) return null;
+      const c = verified.claims;
+      return c.kind === "file"
+        ? { kind: "file", site: c.site, siteId: c.siteId, fileId: c.fileId }
+        : { kind: "deploy", site: c.site, deployId: c.deployId };
+    },
+
+    async signFileUpload(site, siteId, fileId, blob, { expiresAt }) {
+      siteDir(site);
+      checkFileId(fileId);
+      checkHash(blob.hash);
+      const token = createUploadToken(
+        {
+          kind: "file",
+          site,
+          siteId,
+          fileId,
+          contentType: blob.contentType,
+          hash: blob.hash,
+          size: blob.size,
+          exp: Math.floor(expiresAt.getTime() / 1000),
+        },
+        options.uploadSecret,
+      );
+      return {
+        url: `${uploadBase}/uploads/${token}`,
+        method: "PUT",
+        headers: { "content-type": blob.contentType },
+        expiresAt: expiresAt.toISOString(),
+      };
+    },
+
+    async statFile(site, fileId) {
+      for (const dir of ["files", "files-staging"]) {
+        const file = path.join(siteDir(site), dir, checkFileId(fileId));
+        try {
+          const content = await fs.readFile(file);
+          return {
+            size: content.byteLength,
+            hash: createHash("sha256").update(content).digest("hex"),
+          };
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+      }
+      return null;
+    },
+
+    async commitFile(site, fileId) {
+      const dir = siteDir(site);
+      const staged = path.join(dir, "files-staging", checkFileId(fileId));
+      const final = path.join(dir, "files", fileId);
+      await fs.mkdir(path.join(dir, "files"), { recursive: true });
+      try {
+        await fs.rename(staged, final);
+      } catch (error) {
+        // Already committed (a repeated complete) is fine.
+        if (
+          (error as NodeJS.ErrnoException).code !== "ENOENT" ||
+          !(await exists(final))
+        )
+          throw error;
+      }
+    },
+
+    async readFile(site, fileId) {
+      const file = path.join(siteDir(site), "files", checkFileId(fileId));
+      if (!(await exists(file))) return null;
+      return Readable.toWeb(
+        createReadStream(file),
+      ) as unknown as ReadableStream<Uint8Array>;
+    },
+
+    async deleteFile(site, fileId) {
+      const dir = siteDir(site);
+      checkFileId(fileId);
+      await fs.rm(path.join(dir, "files", fileId), { force: true });
+      await fs.rm(path.join(dir, "files-staging", fileId), { force: true });
+    },
+
+    async acceptUpload(uploadToken, body, isPending) {
       const verified = verifyUploadToken(
         uploadToken,
         options.uploadSecret,
@@ -260,17 +359,32 @@ export function createStorageFsAdapter(options: StorageFsOptions): StorageFs {
           "The upload URL is not valid or has expired.",
         );
       }
-      const { site, deployId, hash, size } = verified.claims;
+      const claims = verified.claims;
+      const { site, hash, size } = claims;
+      const target: UploadTarget =
+        claims.kind === "file"
+          ? {
+              kind: "file",
+              site,
+              siteId: claims.siteId,
+              fileId: claims.fileId,
+            }
+          : { kind: "deploy", site, deployId: claims.deployId };
       const gone = () =>
         new ApiError(
           "upload_expired",
-          "The deploy is no longer pending. Create a new deploy and upload again.",
+          target.kind === "file"
+            ? "The file is no longer pending. Create it again and upload again."
+            : "The deploy is no longer pending. Create a new deploy and upload again.",
         );
-      if (!(await isDeployPending(site, deployId))) {
+      if (!(await isPending(target))) {
         throw gone();
       }
 
-      const staging = stagingDir(site, deployId);
+      const staging =
+        target.kind === "file"
+          ? path.join(siteDir(site), "files-staging")
+          : stagingDir(site, target.deployId);
       await fs.mkdir(staging, { recursive: true });
       const temp = path.join(staging, tmpName());
       const handle = await fs.open(temp, "wx", 0o644);
@@ -318,17 +432,17 @@ export function createStorageFsAdapter(options: StorageFsOptions): StorageFs {
           },
         );
       }
-      if (!failure && !(await isDeployPending(site, deployId)))
-        failure = gone();
+      if (!failure && !(await isPending(target))) failure = gone();
       if (failure) {
         await fs.rm(temp, { force: true });
         throw failure;
       }
-      const target = path.join(staging, hash);
-      if (await exists(target)) {
+      const name = target.kind === "file" ? checkFileId(target.fileId) : hash;
+      const destination = path.join(staging, name);
+      if (await exists(destination)) {
         await fs.rm(temp, { force: true });
       } else {
-        await fs.rename(temp, target);
+        await fs.rename(temp, destination);
       }
     },
 

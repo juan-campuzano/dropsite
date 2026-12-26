@@ -3,7 +3,7 @@ import type { DataScope, Database } from "../ports.js";
 import { InvalidCursorError } from "../registry-errors.js";
 
 /**
- * Behavior every `Database` implementation must have for documents
+ * Behavior every `Database` implementation must have for documents and file records
  * (spec/milestone-2/data.md). Run it from an adapter's tests with a factory
  * that returns an empty database. Site ids are opaque strings here.
  */
@@ -35,7 +35,7 @@ export function describeDatabaseContract(
   let counter = 0;
   const newId = () => `doc_${String(++counter).padStart(8, "0")}`;
 
-  describe(`${name}: Database contract (documents)`, () => {
+  describe(`${name}: Database contract`, () => {
     let db: Database;
 
     beforeEach(async () => {
@@ -303,6 +303,144 @@ export function describeDatabaseContract(
       expect(
         await db.getDocument(as("usr_ben", SITE_B, true), "notes", b.id),
       ).not.toBeNull();
+    });
+
+    // ---- Files (spec/milestone-2/files.md) ----
+
+    const fileOpts = { maxSiteBytes: 1_000, maxFiles: 3 };
+    let fileCounter = 0;
+    const newFile = (
+      ownerId: string,
+      size = 100,
+      createdAt = T0,
+      site = "my-site",
+    ) => ({
+      id: `file_${String(++fileCounter).padStart(8, "0")}`,
+      site,
+      name: "cat.png",
+      size,
+      contentType: "image/png",
+      sha256: "a".repeat(64),
+      ownerId,
+      createdAt: createdAt.toISOString(),
+    });
+
+    async function createFile(scope: DataScope, file = newFile("usr_ben")) {
+      const result = await db.createFile(scope, file, fileOpts);
+      if (result.kind !== "created") throw new Error(result.kind);
+      return result.file;
+    }
+
+    test("records a pending file, marks it ready and deletes it", async () => {
+      const file = await createFile(ben);
+      expect(file).toMatchObject({
+        name: "cat.png",
+        size: 100,
+        contentType: "image/png",
+        ownerId: "usr_ben",
+        status: "pending",
+        createdAt: T0.toISOString(),
+      });
+      expect(file).not.toHaveProperty("site");
+      expect((await db.getFile(dee, file.id))!.status).toBe("pending");
+      expect((await db.markFileReady(ben, file.id))!.status).toBe("ready");
+      expect((await db.getFile(anonymous, file.id))!.status).toBe("ready");
+      expect(await db.deleteFileRecord(ana, file.id)).toBe(true);
+      expect(await db.deleteFileRecord(ana, file.id)).toBe(false);
+      expect(await db.getFile(ana, file.id)).toBeNull();
+      expect(await db.markFileReady(ana, file.id)).toBeNull();
+    });
+
+    test("file quotas count pending files, by bytes and by count", async () => {
+      await createFile(ben, newFile("usr_ben", 600));
+      const bytes = await db.createFile(ben, newFile("usr_ben", 600), fileOpts);
+      expect(bytes).toEqual({
+        kind: "quota_exceeded",
+        limit: "maxSiteUploadBytes",
+        max: 1_000,
+      });
+      await createFile(ben, newFile("usr_ben", 100));
+      await createFile(dee, newFile("usr_dee", 100));
+      const count = await db.createFile(dee, newFile("usr_dee", 1), fileOpts);
+      expect(count).toEqual({
+        kind: "quota_exceeded",
+        limit: "maxFilesPerSite",
+        max: 3,
+      });
+      const other = await db.createFile(
+        as("usr_ben", SITE_B, true),
+        newFile("usr_ben", 600, T0, "other"),
+        fileOpts,
+      );
+      expect(other.kind).toBe("created");
+    });
+
+    test("lists only ready files, newest first, with cursors and the owner filter", async () => {
+      const ids: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        const scope = i % 2 ? dee : ben;
+        const result = await db.createFile(
+          scope,
+          newFile(scope.userId!, 1, at(i)),
+          { maxSiteBytes: 1_000_000, maxFiles: 100 },
+        );
+        if (result.kind !== "created") throw new Error(result.kind);
+        const file = result.file;
+        if (i !== 4) await db.markFileReady(ana, file.id);
+        ids.push(file.id);
+      }
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await db.listFiles(anonymous, { limit: 2, cursor });
+        seen.push(...page.items.map((f) => f.id));
+        cursor = page.nextCursor;
+      } while (cursor);
+      expect(seen).toEqual([ids[3], ids[2], ids[1], ids[0]]);
+      const bens = await db.listFiles(ben, { limit: 10, ownerId: "usr_ben" });
+      expect(bens.items.map((f) => f.id)).toEqual([ids[2], ids[0]]);
+      await expect(
+        db.listFiles(ben, { limit: 10, cursor: "nope!" }),
+      ).rejects.toBeInstanceOf(InvalidCursorError);
+    });
+
+    test("sites never see each other's files", async () => {
+      const a = await createFile(ana, newFile("usr_ana"));
+      await db.markFileReady(ana, a.id);
+      const bScope = as("usr_ben", SITE_B, true);
+      expect(await db.getFile(bScope, a.id)).toBeNull();
+      expect(await db.markFileReady(bScope, a.id)).toBeNull();
+      expect(await db.deleteFileRecord(bScope, a.id)).toBe(false);
+      expect((await db.listFiles(bScope, { limit: 10 })).items).toEqual([]);
+    });
+
+    test("expirePendingFiles removes old pending files of every site and keeps the rest", async () => {
+      const old = await createFile(ben, newFile("usr_ben", 1, T0));
+      const fresh = await createFile(ben, newFile("usr_ben", 1, at(3600)));
+      const readyOld = await createFile(ben, newFile("usr_ben", 1, T0));
+      await db.markFileReady(ben, readyOld.id);
+      const otherSite = await createFile(
+        as("usr_ben", SITE_B, true),
+        newFile("usr_ben", 1, T0, "other"),
+      );
+      const expired = await db.expirePendingFiles({ before: at(1800) });
+      expect(expired.map((e) => [e.siteId, e.site, e.id]).sort()).toEqual(
+        [
+          [SITE_A, "my-site", old.id],
+          [SITE_B, "other", otherSite.id],
+        ].sort(),
+      );
+      expect(await db.getFile(ana, old.id)).toBeNull();
+      expect(await db.getFile(ana, fresh.id)).not.toBeNull();
+      expect(await db.getFile(ana, readyOld.id)).not.toBeNull();
+      // Expired files stop counting toward the quota.
+      await createFile(ben, newFile("usr_ben", 990));
+    });
+
+    test("deleteSiteData removes the site's files too", async () => {
+      const file = await createFile(ana, newFile("usr_ana"));
+      await db.deleteSiteData(SITE_A);
+      expect(await db.getFile(ana, file.id)).toBeNull();
     });
   });
 }
