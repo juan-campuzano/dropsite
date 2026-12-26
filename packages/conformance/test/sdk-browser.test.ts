@@ -148,8 +148,9 @@ describe.runIf(enabled && config.profile === "default")(
       const { ctx, page } = await contextFor(browser, ben);
       await page.goto(`${siteUrl(publicSite)}page.html?x=1`);
       expect(await user(page)).toBeNull();
+      // Started after evaluate returns: signIn() navigates away at once.
       await page.evaluate(() => {
-        void window.dropsite.auth.signIn();
+        setTimeout(() => void window.dropsite.auth.signIn(), 0);
       });
       await completeSignIn(page, `${siteUrl(publicSite)}page.html?x=1`);
       expect(await user(page)).toMatchObject({ id: ben.id });

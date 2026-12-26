@@ -253,7 +253,12 @@ describe.runIf(mailpitUrl !== undefined)("email (M2-ACCT-007, 008)", () => {
       );
       expect(forAna.first.status).toBe(forUnknown.first.status);
       expect(forAna.first.text).toBe(forUnknown.first.text);
-      const messages = await waitForMessages(ana.email);
+      // The sign-up sent a verification email first; count reset emails only.
+      const resets = async () =>
+        (await waitForMessages(ana.email, 2)).filter((m) =>
+          /password/i.test(m.Subject),
+        );
+      const messages = await resets();
       expect(messages).toHaveLength(1);
       expect(await messagesTo(unknown)).toHaveLength(0);
 
