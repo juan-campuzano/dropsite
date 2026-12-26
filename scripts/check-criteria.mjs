@@ -9,7 +9,7 @@ import { join, relative } from "node:path";
 const root = new URL("..", import.meta.url).pathname;
 const MILESTONES = ["milestone-1", "milestone-2"];
 // Criteria whose test lands with a later issue. Empty this list as they land.
-const PENDING = new Map([["M2-EXAMPLE-001", "#49, the voting example"]]);
+const PENDING = new Map();
 
 const ids = MILESTONES.flatMap((m) =>
   [

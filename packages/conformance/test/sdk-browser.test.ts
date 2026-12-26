@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Browser, BrowserContext, Page } from "playwright-core";
+import {
+  browserEnabled,
+  completeSignIn,
+  contextFor,
+  launchChromium,
+  signInTo,
+} from "../src/chromium.js";
 import { uniqueName } from "../src/admin.js";
 import { api } from "../src/api.js";
 import { deploySite, PUBLIC } from "../src/deploy.js";
@@ -8,11 +15,9 @@ import { signUp, type Person } from "../src/people.js";
 
 /**
  * The SDK criteria in Chromium, on pages deployed to the sites
- * (spec/milestone-2/acceptance.md#sdk-sdk). They run when
- * CONFORMANCE_BROWSER=1 and Chromium is installed for playwright-core
- * (`pnpm --filter @dropsite/conformance exec playwright-core install chromium`).
+ * (spec/milestone-2/acceptance.md#sdk-sdk).
  */
-const enabled = process.env.CONFORMANCE_BROWSER === "1";
+const enabled = browserEnabled;
 const apiOrigin = new URL(config.apiUrl).origin;
 
 const PAGE = `<!doctype html>
@@ -23,56 +28,6 @@ const FILES = { "index.html": PAGE, "page.html": PAGE };
 
 /** A tiny PNG padded to 200 KB, as bytes the page can rebuild. */
 const PNG_HEADER = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-
-let chromium: typeof import("playwright-core").chromium;
-
-async function load() {
-  chromium = (await import("playwright-core")).chromium;
-}
-
-/**
- * A browser profile with `person`'s platform session, taken from their
- * sign-up: no password sign-in, which the server limits per client IP.
- */
-async function contextFor(
-  browser: Browser,
-  person: Person | null,
-): Promise<{ ctx: BrowserContext; page: Page }> {
-  const ctx = await browser.newContext();
-  if (person) {
-    await ctx.addCookies([
-      {
-        name: "ds_session",
-        value: person.browser.cookie(apiOrigin, "ds_session")!,
-        url: apiOrigin,
-      },
-    ]);
-  }
-  return { ctx, page: await ctx.newPage() };
-}
-
-/** Answers Allow on the consent page if it shows, and waits for `finalUrl`. */
-async function completeSignIn(page: Page, finalUrl: string) {
-  const allow = page.locator(
-    'form:has(input[name="decision"][value="allow"]) button[type="submit"]',
-  );
-  await Promise.race([
-    allow
-      .waitFor({ timeout: 15_000 })
-      .then(() => allow.click())
-      .catch(() => {}),
-    page.waitForURL(finalUrl, { timeout: 15_000 }).catch(() => {}),
-  ]);
-  await page.waitForURL(finalUrl, { timeout: 15_000 });
-}
-
-/** Signs in to `site` in the page's profile and leaves the page on `path`. */
-async function signInTo(page: Page, site: string, path = "/") {
-  await page.goto(
-    `${siteUrl(site)}_ds/login?return=${encodeURIComponent(path)}`,
-  );
-  await completeSignIn(page, `${siteUrl(site)}${path.slice(1)}`);
-}
 
 const user = (page: Page) =>
   page.evaluate(() => window.dropsite.auth.user()) as Promise<unknown>;
@@ -96,8 +51,7 @@ describe.runIf(enabled && config.profile === "default")(
     let privateSite: string;
 
     beforeAll(async () => {
-      await load();
-      browser = await chromium.launch();
+      browser = await launchChromium();
       ana = await signUp("Ana");
       ben = await signUp("Ben");
       publicSite = uniqueName("sdkpub");
@@ -377,8 +331,7 @@ describe.runIf(enabled && config.profile === "short-tokens")(
     let browser: Browser;
 
     beforeAll(async () => {
-      await load();
-      browser = await chromium.launch();
+      browser = await launchChromium();
     });
 
     afterAll(async () => {

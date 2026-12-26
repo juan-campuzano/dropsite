@@ -1,0 +1,31 @@
+body {
+  font-family: system-ui, sans-serif;
+  max-width: 32rem;
+  margin: 3rem auto;
+  padding: 0 1rem;
+  color: #1a1a1a;
+  line-height: 1.5;
+}
+.choices {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+button {
+  font: inherit;
+  padding: 0.6rem 1rem;
+  border-radius: 8px;
+  border: 1px solid #333;
+  background: #fff;
+  cursor: pointer;
+}
+button[aria-pressed="true"] {
+  background: #1a1a1a;
+  color: #fff;
+}
+.note {
+  color: #555;
+}
+#totals {
+  padding-left: 1.2rem;
+}
