@@ -33,6 +33,8 @@ last document is deleted. A site has at most 100 collections
 - At most 256 KiB (262,144 bytes) as the server serializes it in UTF-8 with no
   whitespace (`413 document_too_large`, `details.max`, `details.actual`).
 - Any JSON values are kept as sent. Numbers are kept as IEEE 754 doubles.
+- No string or key may contain the NUL character (U+0000), which Postgres
+  cannot store in JSON (`400 invalid_document`).
 - A site holds at most 10,000 documents across all collections
   (`403 document_limit_reached`).
 

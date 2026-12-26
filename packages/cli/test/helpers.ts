@@ -13,6 +13,7 @@ import {
   createMemoryRegistry,
   createMemoryStorage,
   type MemoryStorage,
+  createMemoryDatabase,
 } from "@dropsite/server/testing";
 import type { CliIo } from "../src/io.js";
 import { run } from "../src/main.js";
@@ -42,7 +43,13 @@ export async function world(env: Record<string, string> = {}): Promise<World> {
   });
   const storage = createMemoryStorage({ apiBaseUrl: config.apiBaseUrl });
   const auth = createMemoryAuth(config);
-  const app = createApi({ config, registry, auth, storage });
+  const app = createApi({
+    config,
+    registry,
+    auth,
+    database: createMemoryDatabase(),
+    storage,
+  });
   const users = {
     ana: { id: "usr_ana", token: generateAccessToken() },
     ben: { id: "usr_ben", token: generateAccessToken() },

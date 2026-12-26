@@ -6,6 +6,7 @@ import {
   createMemoryAuth,
   createMemoryRegistry,
   createRecordingStorage,
+  createMemoryDatabase,
 } from "@dropsite/server/testing";
 import { createBetterAuthAdapter } from "@dropsite/adapter-auth-better-auth";
 import {
@@ -133,6 +134,7 @@ describe("admin commands", () => {
     const res = await createApi({
       config,
       ...registry,
+      database: createMemoryDatabase(),
       storage: createRecordingStorage(),
     }).request("/v1/me", {
       headers: { Authorization: `Bearer ${token}` },
@@ -165,6 +167,7 @@ describe("admin commands", () => {
     const res = await createApi({
       config,
       ...registry,
+      database: createMemoryDatabase(),
       storage: createRecordingStorage(),
     }).request("/v1/me", {
       headers: { Authorization: `Bearer ${token}` },

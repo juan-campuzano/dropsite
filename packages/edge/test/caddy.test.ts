@@ -25,6 +25,7 @@ import {
   createMemoryAuth,
   createMemoryRegistry,
   type MemoryAuth,
+  createMemoryDatabase,
 } from "@dropsite/server/testing";
 
 /**
@@ -76,7 +77,13 @@ const users = {
 
 /** Starts the API and the edge-check endpoint that Caddy talks to. */
 async function startServers(): Promise<void> {
-  const api = createApi({ config, registry, auth, storage });
+  const api = createApi({
+    config,
+    registry,
+    auth,
+    database: createMemoryDatabase(),
+    storage,
+  });
   const check = createEdgeCheckApp({ config, registry, auth });
   servers = await Promise.all(
     [

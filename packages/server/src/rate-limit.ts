@@ -106,6 +106,25 @@ export function createRateLimiter(
      */
     deviceWrongCode: (userId: string) =>
       hit(`device:wrong:${userId}`, 5, 60, "deviceCodeAttempts"),
+    /**
+     * Document and file writes: per user, per site, per minute
+     * (spec/milestone-2/data.md#who-may-do-what).
+     */
+    write: (userId: string, siteId: string) =>
+      hit(
+        `write:${userId}:${siteId}`,
+        limits.writesPerMinute,
+        60,
+        "writesPerMinute",
+      ),
+    /** Reads without a token on public sites: per client IP, per minute. */
+    anonymousRead: (ip: string) =>
+      hit(
+        `anon:${ip}`,
+        limits.anonymousReadsPerMinute,
+        60,
+        "anonymousReadsPerMinute",
+      ),
     /** `createDeploy`: per user, per hour. */
     deploy: (c: Context<AppEnv>) =>
       hit(

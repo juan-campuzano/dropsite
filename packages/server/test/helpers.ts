@@ -25,6 +25,7 @@ import type { Config as _Config } from "../src/config.js";
 import type { Registry, SiteStorage } from "../src/ports.js";
 import {
   createMemoryAuth,
+  createMemoryDatabase,
   type MemoryAuth,
   createMemoryRegistry,
   createMemoryStorage,
@@ -98,10 +99,12 @@ export async function testApi(
     });
   }
   const memory = createMemoryStorage({ apiBaseUrl: config.apiBaseUrl, clock });
+  const database = createMemoryDatabase();
   const app = createApi({
     config,
     registry,
     auth,
+    database,
     storage: options.storage ?? memory,
     clock,
   });

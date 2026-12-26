@@ -9,7 +9,10 @@ import {
 } from "@dropsite/server";
 import { randomBytes } from "node:crypto";
 import pg from "pg";
-import { createPostgresRegistry } from "@dropsite/adapter-db-postgres";
+import {
+  createPostgresDatabase,
+  createPostgresRegistry,
+} from "@dropsite/adapter-db-postgres";
 import {
   createBetterAuthAdapter,
   createSmtpMailer,
@@ -88,6 +91,11 @@ async function main(argv: string[]): Promise<number> {
       logger.error("database_connection_lost", { message: error.message }),
   });
   await registry.migrate();
+  const database = createPostgresDatabase({
+    connectionString: config.databaseUrl,
+    onPoolError: (error) =>
+      logger.error("database_connection_lost", { message: error.message }),
+  });
   const authPool = new pg.Pool({ connectionString: config.databaseUrl });
   authPool.on("error", (error) =>
     logger.error("database_connection_lost", { message: error.message }),
@@ -109,6 +117,7 @@ async function main(argv: string[]): Promise<number> {
     config,
     registry,
     auth,
+    database,
     storage,
     logger,
     extraHealthChecks: [() => storage.ping()],
@@ -137,6 +146,7 @@ async function main(argv: string[]): Promise<number> {
   });
   await storage.idle();
   await registry.close();
+  await database.close();
   await authPool.end();
   return 0;
 }

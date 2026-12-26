@@ -13,6 +13,7 @@ import {
   createMemoryAuth,
   createMemoryRegistry,
   createMemoryStorage,
+  createMemoryDatabase,
 } from "@dropsite/server/testing";
 
 /**
@@ -51,6 +52,7 @@ describe("the API over @hono/node-server", () => {
       config,
       registry,
       auth,
+      database: createMemoryDatabase(),
       storage: createMemoryStorage({ apiBaseUrl: config.apiBaseUrl }),
     });
     await new Promise<void>((resolve) => {
