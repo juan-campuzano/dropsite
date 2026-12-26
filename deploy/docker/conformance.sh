@@ -9,7 +9,7 @@ set -eu
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 compose="docker compose --project-directory $repo/deploy/docker -f $repo/deploy/docker/compose.yaml"
-profiles=${*:-"default tight many-claims short-tokens"}
+profiles=${*:-"default tight many-claims short-tokens small publishing closed limits"}
 
 [ -f "$repo/packages/cli/dist/bin.js" ] || (cd "$repo" && pnpm --filter dropsite build)
 
@@ -17,8 +17,12 @@ for profile in $profiles; do
 	printf '\n== Conformance profile: %s\n' "$profile"
 	# The settings of each profile; keep in step with packages/conformance/src/profiles.ts.
 	unset DROPSITE_NAME_COOLDOWN_DAYS DROPSITE_DEPLOY_TTL_SECONDS DROPSITE_RATE_DEPLOYS_PER_HOUR \
-		DROPSITE_RATE_CLAIMS_PER_HOUR DROPSITE_MAX_FILE_BYTES DROPSITE_SITE_TOKEN_SECONDS
+		DROPSITE_RATE_CLAIMS_PER_HOUR DROPSITE_MAX_FILE_BYTES DROPSITE_SITE_TOKEN_SECONDS \
+		DROPSITE_MAX_DOCUMENTS_PER_SITE DROPSITE_MAX_COLLECTIONS_PER_SITE DROPSITE_RATE_WRITES_PER_MINUTE \
+		DROPSITE_MAX_SITE_UPLOAD_BYTES DROPSITE_PUBLISHERS DROPSITE_MAX_FILES_PER_SITE DROPSITE_SIGNUP
 	export DROPSITE_RESERVED_NAMES=medium
+	# Email goes to Mailpit (the Compose "mail" profile) for M2-ACCT-007 and 008.
+	export DROPSITE_SMTP_URL=smtp://mailpit:1025 DROPSITE_MAIL_FROM=dropsite@example.com
 	case "$profile" in
 		default) ;;
 		tight)
@@ -27,8 +31,15 @@ for profile in $profiles; do
 			;;
 		many-claims) export DROPSITE_RATE_CLAIMS_PER_HOUR=100 ;;
 		short-tokens) export DROPSITE_SITE_TOKEN_SECONDS=20 ;;
+		small)
+			export DROPSITE_MAX_DOCUMENTS_PER_SITE=5 DROPSITE_MAX_COLLECTIONS_PER_SITE=2 \
+				DROPSITE_RATE_WRITES_PER_MINUTE=5 DROPSITE_MAX_SITE_UPLOAD_BYTES=1000
+			;;
+		publishing) export DROPSITE_PUBLISHERS=all DROPSITE_MAX_FILES_PER_SITE=1 ;;
+		closed) export DROPSITE_SIGNUP=closed ;;
+		limits) ;;
 		*) echo "unknown profile $profile" >&2; exit 2 ;;
 	esac
-	$compose up -d --force-recreate --wait --wait-timeout 120 server caddy
-	CONFORMANCE_PROFILE="$profile" pnpm --dir "$repo" --filter @dropsite/conformance conformance
+	$compose --profile mail up -d --force-recreate --wait --wait-timeout 120 server caddy mailpit
+	CONFORMANCE_PROFILE="$profile" CONFORMANCE_MAILPIT="${CONFORMANCE_MAILPIT:-http://127.0.0.1:8025}" pnpm --dir "$repo" --filter @dropsite/conformance conformance
 done

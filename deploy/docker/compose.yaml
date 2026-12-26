@@ -95,6 +95,16 @@ services:
       retries: 30
     restart: unless-stopped
 
+  # Catches email for development and the conformance run; never for
+  # production. Start it with `docker compose --profile mail up -d` and set
+  # DROPSITE_SMTP_URL=smtp://mailpit:1025 and DROPSITE_MAIL_FROM.
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["mail"]
+    ports:
+      - "127.0.0.1:${DROPSITE_MAILPIT_PORT:-8025}:8025"
+    restart: unless-stopped
+
 volumes:
   sites:
   pgdata:

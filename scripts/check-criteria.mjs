@@ -1,19 +1,27 @@
 #!/usr/bin/env node
-// Checks milestone 1 exit criterion 1: every acceptance criterion in
-// spec/milestone-1/acceptance.md has a test whose title starts with its ID.
-// Searches test files (*.test.ts) and deploy/docker/smoke-test.sh.
+// Checks the milestones' first exit criterion: every acceptance criterion in
+// spec/milestone-1/acceptance.md and spec/milestone-2/acceptance.md has a
+// test whose title starts with its ID. Searches test files (*.test.ts) and
+// deploy/docker/*.sh steps.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
-const ids = [
-  ...readFileSync(
-    join(root, "spec/milestone-1/acceptance.md"),
-    "utf8",
-  ).matchAll(/\*\*(M1-[A-Z-]+-\d{3})\*\*/g),
-].map((m) => m[1]);
+const MILESTONES = ["milestone-1", "milestone-2"];
+// Criteria whose test lands with a later issue. Empty this list as they land.
+const PENDING = new Map([["M2-EXAMPLE-001", "#49, the voting example"]]);
 
-const sources = [join(root, "deploy/docker/smoke-test.sh")];
+const ids = MILESTONES.flatMap((m) =>
+  [
+    ...readFileSync(join(root, `spec/${m}/acceptance.md`), "utf8").matchAll(
+      /\*\*(M\d-[A-Z-]+-\d{3})\*\*/g,
+    ),
+  ].map((match) => match[1]),
+);
+
+const sources = readdirSync(join(root, "deploy/docker"))
+  .filter((name) => name.endsWith(".sh"))
+  .map((name) => join(root, "deploy/docker", name));
 (function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
@@ -26,23 +34,38 @@ const sources = [join(root, "deploy/docker/smoke-test.sh")];
 const covered = new Map();
 for (const file of sources) {
   const text = readFileSync(file, "utf8");
-  // A test title or a smoke-test step that starts with the ID ("M1-X-001 ..."), or names
-  // a pair ("M1-X-004 and M1-X-005 ...").
+  // A test or describe title, or a script step, that starts with the ID
+  // ("M2-X-001 ..."), or names several ("M2-X-001, M2-X-002 and M2-X-003 ...").
   for (const m of text.matchAll(
-    /(?:test\(|step )["'`]((?:M1-[A-Z-]+-\d{3}(?: and |, )?)+)/g,
+    /(?:test\(|describe\(|step )\s*["'`]((?:M\d-[A-Z-]+-\d{3}(?: and |, )?)+)/g,
   )) {
-    for (const id of m[1].match(/M1-[A-Z-]+-\d{3}/g)) {
+    for (const id of m[1].match(/M\d-[A-Z-]+-\d{3}/g)) {
       if (!covered.has(id)) covered.set(id, new Set());
       covered.get(id).add(relative(root, file));
     }
   }
 }
 
-const missing = ids.filter((id) => !covered.has(id));
-console.log(
-  `${ids.length - missing.length} of ${ids.length} acceptance criteria have a test.`,
-);
-if (missing.length > 0) {
-  console.error(`Missing: ${missing.join(", ")}`);
-  process.exit(1);
+let failed = false;
+for (const milestone of MILESTONES) {
+  const prefix = `M${milestone.at(-1)}-`;
+  const own = ids.filter((id) => id.startsWith(prefix));
+  const missing = own.filter((id) => !covered.has(id) && !PENDING.has(id));
+  const pending = own.filter((id) => !covered.has(id) && PENDING.has(id));
+  console.log(
+    `${milestone}: ${own.length - missing.length - pending.length} of ${own.length} acceptance criteria have a test.`,
+  );
+  for (const id of pending)
+    console.log(`  pending: ${id} (${PENDING.get(id)})`);
+  if (missing.length > 0) {
+    console.error(`  missing: ${missing.join(", ")}`);
+    failed = true;
+  }
 }
+for (const id of PENDING.keys()) {
+  if (covered.has(id)) {
+    console.error(`${id} has a test now: remove it from PENDING.`);
+    failed = true;
+  }
+}
+if (failed) process.exit(1);

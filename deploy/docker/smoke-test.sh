@@ -1,7 +1,6 @@
 #!/bin/sh
 # End-to-end check of the Docker setup (M1-DOCKER-001 to 005, M2-DOCKER-004
-# and 006). Run from the
-# repository root after `pnpm install`, with deploy/docker/.env in place:
+# to 006). Run from the repository root after `pnpm install`, with deploy/docker/.env in place:
 #   sh deploy/docker/smoke-test.sh
 # Needs docker compose, curl and node. *.localhost names must resolve to
 # 127.0.0.1 (browsers and curl do this; on some systems Node needs /etc/hosts).
@@ -66,6 +65,29 @@ if $compose port server 3001 >/dev/null 2>&1; then fail "the edge-check port is 
 code=$(curl -s -o /dev/null -w '%{http_code}' "$api/edge-check")
 [ "$code" = "404" ] || fail "the API host answered $code for /edge-check"
 
+step "Before a restart: a platform session, a site session, a document and a file"
+jar=$(mktemp)
+password="smoke-password-123"
+printf '%s\n' "$password" | $compose exec -T server dropsite-server users set-password --email smoke@example.com >/dev/null
+code=$(curl -s -o /dev/null -w '%{http_code}' -c "$jar" -b "$jar" -H "Origin: $api" \
+	--data-urlencode "email=smoke@example.com" --data-urlencode "password=$password" --data "next=/" "$api/login")
+[ "$code" = "302" ] || fail "signing in answered $code"
+page=$(curl -s -L -c "$jar" -b "$jar" "${private_url}_ds/login?return=%2F")
+[ "$page" = "<h1>$site</h1>" ] || fail "signing in to the private site served '$page'"
+# Prints a field of the JSON on stdin, by a dotted path such as .file.id.
+json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(process.argv[1].split(".").filter(Boolean).reduce((o,k)=>o[k],JSON.parse(s))))' "$1"; }
+doc=$(curl -sf -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+	-d '{"data":{"kept":true}}' "$api/v1/sites/$private_site/collections/notes/documents" | json .id) || fail "could not create a document"
+sum=$(printf 'kept file' | sha256sum | cut -d' ' -f1)
+created=$(curl -sf -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+	-d "{\"name\":\"kept.txt\",\"size\":9,\"contentType\":\"text/plain\",\"sha256\":\"$sum\"}" \
+	"$api/v1/sites/$private_site/files") || fail "could not create a file"
+upload_url=$(echo "$created" | json .upload.url)
+file_id=$(echo "$created" | json .file.id)
+printf 'kept file' | curl -sf -X PUT -H "Content-Type: text/plain" --data-binary @- "$upload_url" >/dev/null || fail "could not upload the file"
+file_url=$(curl -sf -X POST -H "Authorization: Bearer $token" "$api/v1/sites/$private_site/files/$file_id/complete" | json .url) \
+	|| fail "could not complete the file"
+
 step "M1-DOCKER-004 down and up with volumes kept: sites, users and tokens still work"
 $compose down
 $compose up -d
@@ -73,12 +95,20 @@ wait_healthy 60 || fail "/healthz did not come back after a restart"
 $cli ls | grep -q "^$site " || fail "the site is missing after a restart"
 [ "$(curl -s "$url")" = "<h1>$site</h1>" ] || fail "the site is not served after a restart"
 
+step "M2-DOCKER-005 down and up with volumes kept: sessions, documents and files still work"
+curl -s -b "$jar" "$api/" | grep -q "Sign out" || fail "the platform session did not survive the restart"
+[ "$(curl -s -b "$jar" "$private_url")" = "<h1>$site</h1>" ] || fail "the site session did not survive the restart"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+	"$api/v1/sites/$private_site/collections/notes/documents/$doc")
+[ "$code" = "200" ] || fail "the document answered $code after the restart"
+[ "$(curl -s -b "$jar" "$file_url")" = "kept file" ] || fail "the file is not served after the restart"
+
 step "M1-DOCKER-005 Postgres stopped: /healthz answers 503 and sites are still served"
 $compose stop postgres
 code=$(curl -s -o /dev/null -w '%{http_code}' "$api/healthz")
 [ "$code" = "503" ] || fail "/healthz answered $code with Postgres stopped"
 [ "$(curl -s "$url")" = "<h1>$site</h1>" ] || fail "the site is not served with Postgres stopped"
-echo "M2-DOCKER-006 a private site answers 503 with Postgres stopped"
+step "M2-DOCKER-006 a private site answers 503 with Postgres stopped"
 code=$(curl -s -o /dev/null -w '%{http_code}' "$private_url")
 [ "$code" = "503" ] || fail "the private site answered $code with Postgres stopped"
 $compose start postgres

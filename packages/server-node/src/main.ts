@@ -24,6 +24,7 @@ import {
 } from "@dropsite/adapter-auth-better-auth";
 import { createStorageFsAdapter } from "@dropsite/adapter-storage-fs";
 import { ADMIN_USAGE, runAdmin } from "./admin.js";
+import { syncVisibilityMarkers } from "./markers.js";
 
 /**
  * Entry point of `dropsite-server`: `serve` (the default) or an admin
@@ -118,6 +119,7 @@ async function main(argv: string[]): Promise<number> {
     apiBaseUrl: config.apiBaseUrl,
   });
   await storage.ping();
+  await syncVisibilityMarkers(registry, storage, logger);
   const sdkScript = await loadSdkScript();
   if (sdkScript === undefined)
     logger.error("sdk_script_missing", {
