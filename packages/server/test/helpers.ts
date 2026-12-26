@@ -71,6 +71,7 @@ export async function testApi(
     env?: Record<string, string>;
     storage?: SiteStorage;
     registry?: Registry;
+    sdkScript?: string;
   } = {},
 ): Promise<TestApi> {
   const registry = options.registry ?? createMemoryRegistry();
@@ -107,6 +108,7 @@ export async function testApi(
     auth,
     database,
     storage: options.storage ?? memory,
+    sdkScript: options.sdkScript,
     clock,
   });
   return {

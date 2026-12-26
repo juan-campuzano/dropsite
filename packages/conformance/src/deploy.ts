@@ -91,8 +91,9 @@ export async function deploySite(
   user: TestUser,
   site: string,
   files: Files,
+  claimOptions: Record<string, unknown> = PUBLIC,
 ): Promise<DeployJson> {
-  const claimed = await claim(user, site, PUBLIC);
+  const claimed = await claim(user, site, claimOptions);
   expect([200, 201]).toContain(claimed.status);
   const created = await createAndUpload(user, site, files);
   const fin = await finalize(user, site, created.id);

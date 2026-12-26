@@ -1,3 +1,7 @@
+import { readFile } from "node:fs/promises";
+import { createRequire as makeRequire } from "node:module";
+import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { serve } from "@hono/node-server";
 import {
   createApi,
@@ -114,12 +118,19 @@ async function main(argv: string[]): Promise<number> {
     apiBaseUrl: config.apiBaseUrl,
   });
   await storage.ping();
+  const sdkScript = await loadSdkScript();
+  if (sdkScript === undefined)
+    logger.error("sdk_script_missing", {
+      message:
+        "Build @dropsite/sdk (dist/sdk.js); /_ds/sdk.js answers 404 until then.",
+    });
   const app = createApi({
     config,
     registry,
     auth,
     database,
     storage,
+    sdkScript,
     logger,
     extraHealthChecks: [() => storage.ping()],
   });
@@ -169,6 +180,31 @@ async function main(argv: string[]): Promise<number> {
   await database.close();
   await authPool.end();
   return 0;
+}
+
+/**
+ * The browser SDK served at /_ds/sdk.js: `sdk.js` next to the bundled
+ * main.js (the Docker image), or the built `@dropsite/sdk` package in the
+ * repository.
+ */
+async function loadSdkScript(): Promise<string | undefined> {
+  const candidates = [new URL("./sdk.js", import.meta.url)];
+  try {
+    const pkg = makeRequire(import.meta.url).resolve(
+      "@dropsite/sdk/package.json",
+    );
+    candidates.push(pathToFileURL(path.join(path.dirname(pkg), "dist/sdk.js")));
+  } catch {
+    // not in the repository
+  }
+  for (const candidate of candidates) {
+    try {
+      return await readFile(candidate, "utf8");
+    } catch {
+      // try the next one
+    }
+  }
+  return undefined;
 }
 
 /** The first line of stdin, or "" when stdin is empty or a terminal. */

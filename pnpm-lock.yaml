@@ -156,9 +156,15 @@ importers:
         specifier: ^2.9.1
         version: 2.9.1
     devDependencies:
+      '@dropsite/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8
+      playwright-core:
+        specifier: ^1.66.1
+        version: 1.66.1
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
@@ -181,7 +187,23 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
 
-  packages/sdk: {}
+  packages/sdk:
+    devDependencies:
+      '@dropsite/server':
+        specifier: workspace:*
+        version: link:../server
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/server:
     dependencies:
@@ -207,6 +229,9 @@ importers:
       '@dropsite/adapter-storage-fs':
         specifier: workspace:*
         version: link:../adapters/storage-fs
+      '@dropsite/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@dropsite/server':
         specifier: workspace:*
         version: link:../server
@@ -1300,6 +1325,11 @@ packages:
   picomatch@4.0.7:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
+
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   postcss@8.5.35:
     resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==}
@@ -2434,6 +2464,8 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  playwright-core@1.66.1: {}
 
   postcss@8.5.35:
     dependencies:

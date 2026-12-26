@@ -3,7 +3,7 @@ import { newUser, revokeTokens, uniqueName } from "../src/admin.js";
 import { api } from "../src/api.js";
 import { siteUrl } from "../src/config.js";
 import { claim } from "../src/deploy.js";
-import { describeProfile } from "../src/profiles.js";
+import { describeProfile, PROFILES } from "../src/profiles.js";
 
 const RESERVED =
   "abuse admin api app assets auth cdn dashboard docs dropsite ftp help login mail panel root security smtp static status support www".split(
@@ -209,7 +209,7 @@ describeProfile("many-claims", "names over the claim rate", () => {
 
 describe("the suite knows its profile", () => {
   test("profile is set", () => {
-    expect(["default", "tight", "many-claims"]).toContain(
+    expect(Object.keys(PROFILES)).toContain(
       process.env.CONFORMANCE_PROFILE ?? "default",
     );
   });

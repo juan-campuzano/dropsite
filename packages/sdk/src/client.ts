@@ -1,0 +1,371 @@
+import { DropsiteError } from "./errors.js";
+import type {
+  Collection,
+  Document,
+  DocumentList,
+  Dropsite,
+  DropsiteFile,
+  FileList,
+  Session,
+} from "./types.js";
+
+/** What the SDK needs from its surroundings; a page's `window` by default. */
+export interface DropsiteEnvironment {
+  fetch: typeof fetch;
+  /** The page's location: read for the current path, assigned to sign in. */
+  location: Pick<Location, "pathname" | "search" | "assign">;
+  /** Web Crypto, for the SHA-256 of uploads. */
+  crypto: Pick<Crypto, "subtle">;
+  /** Milliseconds since the epoch. */
+  now?: () => number;
+  /** Waits between retries. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const COLLECTION_NAME = /^[a-z][a-z0-9_-]{0,62}$/;
+/** Delays before the retries of GET requests and the session fetch. */
+const RETRY_DELAYS = [500, 1000];
+/** A site token is refreshed this long before it expires. */
+const REFRESH_MARGIN_MS = 60_000;
+
+interface Request {
+  method: string;
+  path: string;
+  body?: unknown;
+}
+
+function networkError(error: unknown): DropsiteError {
+  return new DropsiteError(
+    "network_error",
+    error instanceof Error ? error.message : "The request did not complete.",
+  );
+}
+
+/** A `DropsiteError` from an API error response. */
+async function errorFrom(res: Response): Promise<DropsiteError> {
+  let body: unknown = null;
+  try {
+    body = await res.json();
+  } catch {
+    // not JSON
+  }
+  const error =
+    typeof body === "object" && body !== null
+      ? ((body as { error?: Record<string, unknown> }).error ?? {})
+      : {};
+  const retryAfterHeader = res.headers.get("retry-after");
+  const retryAfter =
+    retryAfterHeader !== null && /^\d+$/.test(retryAfterHeader)
+      ? Number(retryAfterHeader)
+      : undefined;
+  return new DropsiteError(
+    typeof error.code === "string" ? error.code : "http_error",
+    typeof error.message === "string"
+      ? error.message
+      : `The request failed with status ${res.status}.`,
+    {
+      status: res.status,
+      details:
+        typeof error.details === "object" && error.details !== null
+          ? (error.details as Record<string, unknown>)
+          : undefined,
+      requestId:
+        typeof error.requestId === "string" ? error.requestId : undefined,
+      retryAfter,
+    },
+  );
+}
+
+function query(params: Record<string, string | number | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params))
+    if (value !== undefined) search.set(key, String(value));
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
+const hex = (buffer: ArrayBuffer) =>
+  [...new Uint8Array(buffer)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+/**
+ * Creates an SDK bound to a site page (spec/milestone-2/sdk.md). It finds
+ * its site and the API from `/_ds/session` and needs no configuration.
+ */
+export function createDropsite(env: DropsiteEnvironment): Dropsite {
+  const now = env.now ?? (() => Date.now());
+  const sleep =
+    env.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  const doFetch: typeof fetch = (input, init) => env.fetch(input, init);
+
+  let session: Session | null = null;
+  let pending: Promise<Session> | null = null;
+
+  /** Runs `attempt`, retrying network errors and 5xx answers. */
+  async function withRetries(
+    attempt: () => Promise<Response>,
+  ): Promise<Response> {
+    for (let i = 0; ; i++) {
+      let res: Response | null = null;
+      let failure: unknown = null;
+      try {
+        res = await attempt();
+      } catch (error) {
+        failure = error;
+      }
+      const retryable = res === null || res.status >= 500;
+      if (!retryable || i >= RETRY_DELAYS.length) {
+        if (res) return res;
+        throw networkError(failure);
+      }
+      await sleep(RETRY_DELAYS[i]!);
+    }
+  }
+
+  async function fetchSession(): Promise<Session> {
+    const res = await withRetries(() =>
+      doFetch("/_ds/session", {
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      }),
+    );
+    if (!res.ok) throw await errorFrom(res);
+    return (await res.json()) as Session;
+  }
+
+  /** The session, fetched at most once at a time and reused while its token is fresh. */
+  function getSession(force = false): Promise<Session> {
+    const fresh =
+      session !== null &&
+      (session.token === null ||
+        session.expiresAt === null ||
+        Date.parse(session.expiresAt) - REFRESH_MARGIN_MS > now());
+    if (!force && fresh) return Promise.resolve(session!);
+    if (!pending) {
+      pending = fetchSession()
+        .then((s) => {
+          session = s;
+          return s;
+        })
+        .finally(() => {
+          pending = null;
+        });
+    }
+    return pending;
+  }
+
+  async function send(req: Request, token: string | null, apiUrl: string) {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (req.body !== undefined) headers["Content-Type"] = "application/json";
+    const init: RequestInit = {
+      method: req.method,
+      headers,
+      credentials: "omit",
+    };
+    if (req.body !== undefined) init.body = JSON.stringify(req.body);
+    const attempt = () => doFetch(`${apiUrl}${req.path}`, init);
+    if (req.method === "GET") return withRetries(attempt);
+    try {
+      return await attempt();
+    } catch (error) {
+      throw networkError(error);
+    }
+  }
+
+  /** Calls the API with the site token, refreshing it once on 401. */
+  async function api<T>(req: Request): Promise<T> {
+    let s = await getSession();
+    let res = await send(req, s.token, s.apiUrl);
+    if (res.status === 401 && s.token) {
+      s = await getSession(true);
+      if (!s.token)
+        throw new DropsiteError("unauthenticated", "Sign in to continue.", {
+          status: 401,
+        });
+      res = await send(req, s.token, s.apiUrl);
+    }
+    if (!res.ok) throw await errorFrom(res);
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  }
+
+  /** `null` for the given not-found code, the error otherwise. */
+  async function orNull<T>(promise: Promise<T>, code: string) {
+    try {
+      return await promise;
+    } catch (error) {
+      if (error instanceof DropsiteError && error.code === code) return null;
+      throw error;
+    }
+  }
+
+  function collection<T>(name: string): Collection<T> {
+    if (typeof name !== "string" || !COLLECTION_NAME.test(name)) {
+      throw new DropsiteError(
+        "invalid_collection_name",
+        "Collection names are 1 to 63 characters: lowercase letters, digits, _ and -, starting with a letter.",
+      );
+    }
+    const base = async () => {
+      const s = await getSession();
+      return `/sites/${s.site}/collections/${name}/documents`;
+    };
+    return {
+      name,
+      create: async (data, options = {}) =>
+        api<Document<T>>({
+          method: "POST",
+          path: await base(),
+          body:
+            options.visibility === undefined
+              ? { data }
+              : { data, visibility: options.visibility },
+        }),
+      get: async (id) =>
+        orNull(
+          api<Document<T>>({
+            method: "GET",
+            path: `${await base()}/${encodeURIComponent(id)}`,
+          }),
+          "document_not_found",
+        ),
+      list: async (options = {}) =>
+        api<DocumentList<T>>({
+          method: "GET",
+          path: `${await base()}${query({
+            limit: options.limit,
+            cursor: options.cursor,
+            order: options.order,
+            owner: options.owner,
+          })}`,
+        }),
+      update: async (id, patch) =>
+        api<Document<T>>({
+          method: "PATCH",
+          path: `${await base()}/${encodeURIComponent(id)}`,
+          body: { data: patch },
+        }),
+      delete: async (id) => {
+        await api<void>({
+          method: "DELETE",
+          path: `${await base()}/${encodeURIComponent(id)}`,
+        });
+      },
+    };
+  }
+
+  const filesPath = async () => `/sites/${(await getSession()).site}/files`;
+
+  return {
+    auth: {
+      async user() {
+        return (await getSession()).user;
+      },
+      signIn(options = {}) {
+        const returnTo =
+          options.returnTo ?? `${env.location.pathname}${env.location.search}`;
+        env.location.assign(
+          `/_ds/login?return=${encodeURIComponent(returnTo)}`,
+        );
+        return new Promise<never>(() => {});
+      },
+      async signOut() {
+        let res: Response;
+        try {
+          res = await doFetch("/_ds/logout", {
+            method: "POST",
+            credentials: "same-origin",
+          });
+        } catch (error) {
+          throw networkError(error);
+        }
+        if (!res.ok && res.status !== 204) throw await errorFrom(res);
+        session = null;
+      },
+    },
+    db: { collection },
+    files: {
+      async upload(file, options = {}) {
+        const s = await getSession();
+        if (file.size > s.limits.maxUploadBytes) {
+          throw new DropsiteError(
+            "file_too_large",
+            `The file is ${file.size} bytes; the maximum is ${s.limits.maxUploadBytes}.`,
+            {
+              details: {
+                limit: "maxUploadBytes",
+                max: s.limits.maxUploadBytes,
+                actual: file.size,
+              },
+            },
+          );
+        }
+        const bytes = await file.arrayBuffer();
+        const sha256 = hex(await env.crypto.subtle.digest("SHA-256", bytes));
+        const name =
+          options.name ??
+          (typeof (file as File).name === "string" && (file as File).name
+            ? (file as File).name
+            : "upload");
+        const created = await api<{
+          file: DropsiteFile;
+          upload: {
+            method: string;
+            url: string;
+            headers: Record<string, string>;
+          };
+        }>({
+          method: "POST",
+          path: await filesPath(),
+          body: {
+            name,
+            size: file.size,
+            contentType: file.type || "application/octet-stream",
+            sha256,
+          },
+        });
+        let put: Response;
+        try {
+          put = await doFetch(created.upload.url, {
+            method: created.upload.method,
+            headers: created.upload.headers,
+            body: bytes,
+            credentials: "omit",
+          });
+        } catch (error) {
+          throw networkError(error);
+        }
+        if (!put.ok) throw await errorFrom(put);
+        return api<DropsiteFile>({
+          method: "POST",
+          path: `${await filesPath()}/${encodeURIComponent(created.file.id)}/complete`,
+        });
+      },
+      get: async (id) =>
+        orNull(
+          api<DropsiteFile>({
+            method: "GET",
+            path: `${await filesPath()}/${encodeURIComponent(id)}`,
+          }),
+          "file_not_found",
+        ),
+      list: async (options = {}) =>
+        api<FileList>({
+          method: "GET",
+          path: `${await filesPath()}${query({
+            limit: options.limit,
+            cursor: options.cursor,
+            owner: options.owner,
+          })}`,
+        }),
+      async delete(id) {
+        await api<void>({
+          method: "DELETE",
+          path: `${await filesPath()}/${encodeURIComponent(id)}`,
+        });
+      },
+    },
+  };
+}

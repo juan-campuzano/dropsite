@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { siteAccess } from "../access.js";
@@ -32,6 +33,8 @@ export interface SiteSignInDependencies {
   /** For serving user files at `/_ds/files/` (spec/milestone-2/files.md#serving). */
   database?: Database;
   storage?: SiteStorage;
+  /** The browser SDK served at `/_ds/sdk.js` (spec/milestone-2/sdk.md#loading). */
+  sdkScript?: string;
 }
 
 /** Types served inline; everything else is an attachment (spec/milestone-2/files.md#serving). */
@@ -315,6 +318,25 @@ export function siteSignInRoutes(
     }
     c.header("Set-Cookie", clearSessionCookie());
     return c.body(null, 204);
+  });
+
+  const sdkEtag = deps.sdkScript
+    ? `"${createHash("sha256").update(deps.sdkScript).digest("hex").slice(0, 32)}"`
+    : null;
+
+  app.get("/_ds/sdk.js", async (c) => {
+    const site = await requestSite(c);
+    if (!site || deps.sdkScript === undefined || !sdkEtag) return platform404();
+    const headers: Record<string, string> = {
+      "Content-Type": "text/javascript; charset=utf-8",
+      "Cache-Control": "public, max-age=300",
+      "X-Content-Type-Options": "nosniff",
+      ETag: sdkEtag,
+    };
+    const match = c.req.header("if-none-match");
+    if (match && match.split(",").some((tag) => tag.trim() === sdkEtag))
+      return new Response(null, { status: 304, headers });
+    return new Response(deps.sdkScript, { status: 200, headers });
   });
 
   app.get("/_ds/files/:fileId/:name", async (c) => {
