@@ -6,9 +6,12 @@ import type { Auth, Registry, SiteStorage } from "./ports.js";
 import { platformRoutes } from "./routes/platform.js";
 import { createKeyedMutex } from "./mutex.js";
 import { createRateLimiter } from "./rate-limit.js";
+import { accessRoutes } from "./routes/access.js";
 import { deployRoutes } from "./routes/deploys.js";
 import { meRoutes } from "./routes/me.js";
 import { siteRoutes } from "./routes/sites.js";
+import { siteSignInRoutes } from "./routes/site-sign-in.js";
+import { createSiteAuth } from "./site-auth.js";
 import { tokenRoutes } from "./routes/tokens.js";
 import { uploadRoutes } from "./routes/uploads.js";
 
@@ -31,6 +34,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
   const logger = deps.logger ?? silentLogger;
   const siteMutex = createKeyedMutex();
   const rateLimits = createRateLimiter(deps.registry, deps.config, clock);
+  const siteAuth = createSiteAuth(deps.config);
   return createApp({
     config: deps.config,
     logger,
@@ -39,19 +43,28 @@ export function createApi(deps: ApiDependencies): ApiApp {
       () => deps.auth.ping(),
       ...(deps.extraHealthChecks ?? []),
     ],
-    platform: (app) =>
+    platform: (app) => {
+      siteSignInRoutes(app, {
+        config: deps.config,
+        auth: deps.auth,
+        registry: deps.registry,
+        siteAuth,
+        clock,
+      });
       platformRoutes(app, {
         config: deps.config,
         auth: deps.auth,
         registry: deps.registry,
         clock,
         rateLimits,
-      }),
+      });
+    },
     routes: (api) => {
       api.use(
         "*",
         bearerAuth(deps.registry, deps.auth, clock, {
           cliIdleDays: deps.config.limits.cliTokenIdleDays,
+          siteAuth,
         }),
       );
       uploadRoutes(api, {
@@ -78,6 +91,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
       };
       siteRoutes(api, routeDeps);
       deployRoutes(api, routeDeps);
+      accessRoutes(api, routeDeps);
     },
   });
 }

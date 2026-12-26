@@ -6,7 +6,12 @@ import type { Logger } from "../logger.js";
 import type { KeyedMutex } from "../mutex.js";
 import type { RateLimiter } from "../rate-limit.js";
 import { isReservedName, isValidSiteName, siteUrl } from "../names.js";
-import type { Registry, SiteRecord, SiteStorage } from "../ports.js";
+import type {
+  Registry,
+  SiteRecord,
+  SiteStorage,
+  Visibility,
+} from "../ports.js";
 import { canPublish } from "./me.js";
 
 export interface SitesDependencies {
@@ -88,6 +93,33 @@ function parseClaim(body: unknown): {
   return { name, visibility };
 }
 
+function parseVisibilityUpdate(body: unknown): Visibility {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new ApiError(
+      "invalid_request",
+      "The request body must be a JSON object.",
+    );
+  }
+  const record = body as Record<string, unknown>;
+  const extra = Object.keys(record).filter((key) => key !== "visibility");
+  if (extra.length > 0) {
+    throw new ApiError(
+      "invalid_request",
+      `Only visibility can be changed, not ${extra[0]}.`,
+      { details: { field: extra[0] } },
+    );
+  }
+  const { visibility } = record;
+  if (typeof visibility !== "string" || !VISIBILITIES.has(visibility)) {
+    throw new ApiError(
+      "invalid_request",
+      "visibility is required and must be one of private, signed-in or public.",
+      { details: { field: "visibility" } },
+    );
+  }
+  return visibility as Visibility;
+}
+
 /** `/sites` and `/sites/{site}` (spec/milestone-1/naming-and-ownership.md, spec/milestone-2/visibility-and-access.md). */
 export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
   const { config, registry, storage, clock, logger, siteMutex, rateLimits } =
@@ -139,6 +171,9 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     });
     switch (result.kind) {
       case "created":
+        await siteMutex(name, () =>
+          storage.setVisibility(name, result.site.visibility),
+        );
         return c.json(siteJson(result.site, config), 201);
       case "existing":
         return c.json(siteJson(result.site, config), 200);
@@ -173,6 +208,39 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
       c.get("user").id,
     );
     return c.json(siteJson(site, config), 200);
+  });
+
+  api.patch("/sites/:site", async (c) => {
+    const site = await ownedSite(
+      registry,
+      c.req.param("site"),
+      c.get("user").id,
+    );
+    await rateLimits.request(c);
+    const visibility = parseVisibilityUpdate(
+      await readJsonBody(c, config.limits.maxRequestBodyBytes),
+    );
+    if (visibility === site.visibility)
+      return c.json(siteJson(site, config), 200);
+    // Opening up: the registry first, then the edge. Restricting: the edge
+    // first. Either way the edge never serves the site more openly than the
+    // registry allows.
+    const updated = await siteMutex(site.name, async () => {
+      if (visibility === "public") {
+        const record = await registry.setSiteVisibility(site.name, visibility);
+        if (record) await storage.setVisibility(site.name, visibility);
+        return record;
+      }
+      await storage.setVisibility(site.name, visibility);
+      return registry.setSiteVisibility(site.name, visibility);
+    });
+    if (!updated) throw siteNotFound();
+    logger.info("site_visibility_changed", {
+      site: site.name,
+      visibility,
+      requestId: c.get("requestId"),
+    });
+    return c.json(siteJson(updated, config), 200);
   });
 
   api.delete("/sites/:site", async (c) => {
