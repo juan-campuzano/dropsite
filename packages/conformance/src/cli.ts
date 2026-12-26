@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -43,3 +43,44 @@ export const loginArgs = () => [
   "--api-url",
   config.apiUrl,
 ];
+
+/**
+ * Starts the built CLI without waiting, for commands that wait on something
+ * the test does meanwhile (the device-flow login). `onStderr` sees stderr as
+ * it grows.
+ */
+export function dropsiteAsync(
+  home: string,
+  args: string[],
+  options: {
+    env?: Record<string, string>;
+    onStderr?: (stderr: string) => void;
+  } = {},
+): Promise<CliRun> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [config.cli, ...args], {
+      cwd: home,
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: home,
+        XDG_CONFIG_HOME: path.join(home, "config"),
+        DROPSITE_CREDENTIAL_STORE: "file",
+        ...options.env,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => child.kill(), 120_000);
+    child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
+    child.stderr.on("data", (d: Buffer) => {
+      stderr += d.toString("utf8");
+      options.onStderr?.(stderr);
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? -1, stdout, stderr });
+    });
+  });
+}

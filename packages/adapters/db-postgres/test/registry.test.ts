@@ -110,6 +110,31 @@ if (url) {
       );
     });
 
+    test("listSiteVisibilities lists live sites with their visibility", async () => {
+      const { registry, schema } = await freshRegistry();
+      await seedUser(schema, {
+        id: "usr_ana",
+        name: "Ana",
+        email: "ana@example.com",
+      });
+      const now = new Date();
+      for (const [name, visibility] of [
+        ["b-site", "private"],
+        ["a-site", "public"],
+        ["gone-site", "public"],
+      ] as const)
+        await registry.claimSite(name, "usr_ana", {
+          now,
+          maxSites: 20,
+          visibility,
+        });
+      await registry.deleteSite("gone-site", { now, cooldownUntil: now });
+      expect(await registry.listSiteVisibilities()).toEqual([
+        { name: "a-site", visibility: "public" },
+        { name: "b-site", visibility: "private" },
+      ]);
+    });
+
     test("M1-AUTH-006 the registry stores no column that equals the token", async () => {
       const { registry, schema } = await freshRegistry();
       const token = `ds_pat_${randomBytes(32).toString("base64url")}`;

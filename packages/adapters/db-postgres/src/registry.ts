@@ -36,6 +36,14 @@ export interface PostgresRegistry extends Registry {
   migrate(): Promise<void>;
   /** Closes the pool if the registry created it. */
   close(): Promise<void>;
+  /**
+   * Every live site's name and visibility, for the start-up pass that brings
+   * the storage's public markers in line with the registry
+   * (spec/milestone-2/docker.md#migration-from-milestone-1).
+   */
+  listSiteVisibilities(): Promise<
+    Array<{ name: string; visibility: SiteRecord["visibility"] }>
+  >;
 }
 
 /** Arbitrary constant identifying the dropsite migration lock. */
@@ -218,6 +226,16 @@ export function createPostgresRegistry(
         [name],
       );
       return rows[0] ? toSite(rows[0]) : null;
+    },
+
+    async listSiteVisibilities() {
+      const { rows } = await pool.query<{
+        name: string;
+        visibility: SiteRecord["visibility"];
+      }>(
+        `SELECT name, visibility FROM sites WHERE deleted_at IS NULL ORDER BY name COLLATE "C"`,
+      );
+      return rows;
     },
 
     async listSitesByOwner(ownerId) {

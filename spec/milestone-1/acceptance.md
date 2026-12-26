@@ -261,7 +261,8 @@ on stdin unless stated, and the deployment's API URL.
 - **M1-CLI-001** Given a valid token on stdin, when running
   `dropsite login --with-token --api-url <url>`, then the exit code is 0 and the
   config file contains the API URL and token, with mode `0600` on Linux and
-  macOS.
+  macOS. (Since milestone 2 the token goes to the OS keychain when there is
+  one; this criterion runs with `DROPSITE_CREDENTIAL_STORE=file`, as in CI.)
 - **M1-CLI-002** Given an invalid token, when running `dropsite login
 --with-token`, then the exit code is 3 and no config file is written or
   changed.
@@ -334,8 +335,10 @@ on stdin unless stated, and the deployment's API URL.
 ## Docker deployment (DOCKER)
 
 - **M1-DOCKER-001** Given a clean checkout, when running `docker compose up` in
-  `deploy/docker` with `.env` created from `.env.example` and the two secrets
-  set, then within 60 seconds `GET /healthz` answers `200`.
+  `deploy/docker` with `.env` created from `.env.example` and the secrets
+  set (`DROPSITE_UPLOAD_SECRET` and `POSTGRES_PASSWORD`, plus
+  `DROPSITE_AUTH_SECRET` since milestone 2), then within 60 seconds
+  `GET /healthz` answers `200`.
 - **M1-DOCKER-002** Given a running setup, when following the "First run"
   steps of [docker.md](docker.md) with a sample folder, then the site is served
   at `http://<name>.apps.localhost:8080/`.

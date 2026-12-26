@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Browser, BrowserContext, Page } from "playwright-core";
-import { newUser, uniqueName, type TestUser } from "../src/admin.js";
+import { uniqueName } from "../src/admin.js";
 import { api } from "../src/api.js";
 import { deploySite, PUBLIC } from "../src/deploy.js";
 import { config, siteUrl } from "../src/config.js";
+import { signUp, type Person } from "../src/people.js";
 
 /**
  * The SDK criteria in Chromium, on pages deployed to the sites
@@ -12,7 +13,6 @@ import { config, siteUrl } from "../src/config.js";
  * (`pnpm --filter @dropsite/conformance exec playwright-core install chromium`).
  */
 const enabled = process.env.CONFORMANCE_BROWSER === "1";
-const PASSWORD = "conformance-password-123";
 const apiOrigin = new URL(config.apiUrl).origin;
 
 const PAGE = `<!doctype html>
@@ -30,32 +30,48 @@ async function load() {
   chromium = (await import("playwright-core")).chromium;
 }
 
-/** Signs `user` in on the API host's /login page, if it shows. */
-async function completeSignIn(page: Page, user: TestUser) {
-  await page.waitForURL((url) => url.origin === apiOrigin, { timeout: 15_000 });
-  if (new URL(page.url()).pathname === "/login") {
-    await page.fill('input[name="email"]', user.email);
-    await page.fill('input[name="password"]', PASSWORD);
-    await page.click('form[action="/login"] button[type="submit"]');
-    await page.waitForLoadState();
+/**
+ * A browser profile with `person`'s platform session, taken from their
+ * sign-up: no password sign-in, which the server limits per client IP.
+ */
+async function contextFor(
+  browser: Browser,
+  person: Person | null,
+): Promise<{ ctx: BrowserContext; page: Page }> {
+  const ctx = await browser.newContext();
+  if (person) {
+    await ctx.addCookies([
+      {
+        name: "ds_session",
+        value: person.browser.cookie(apiOrigin, "ds_session")!,
+        url: apiOrigin,
+      },
+    ]);
   }
+  return { ctx, page: await ctx.newPage() };
+}
+
+/** Answers Allow on the consent page if it shows, and waits for `finalUrl`. */
+async function completeSignIn(page: Page, finalUrl: string) {
   const allow = page.locator(
     'form:has(input[name="decision"][value="allow"]) button[type="submit"]',
   );
-  if (new URL(page.url()).origin === apiOrigin && (await allow.count()) > 0) {
-    await allow.click();
-  }
+  await Promise.race([
+    allow
+      .waitFor({ timeout: 15_000 })
+      .then(() => allow.click())
+      .catch(() => {}),
+    page.waitForURL(finalUrl, { timeout: 15_000 }).catch(() => {}),
+  ]);
+  await page.waitForURL(finalUrl, { timeout: 15_000 });
 }
 
-/** Signs `user` in to `site` and leaves the page on `path`. */
-async function signInTo(page: Page, user: TestUser, site: string, path = "/") {
+/** Signs in to `site` in the page's profile and leaves the page on `path`. */
+async function signInTo(page: Page, site: string, path = "/") {
   await page.goto(
     `${siteUrl(site)}_ds/login?return=${encodeURIComponent(path)}`,
   );
-  await completeSignIn(page, user);
-  await page.waitForURL(`${siteUrl(site)}${path.slice(1)}`, {
-    timeout: 15_000,
-  });
+  await completeSignIn(page, `${siteUrl(site)}${path.slice(1)}`);
 }
 
 const user = (page: Page) =>
@@ -74,16 +90,16 @@ describe.runIf(enabled && config.profile === "default")(
   "SDK in Chromium",
   () => {
     let browser: Browser;
-    let ana: TestUser;
-    let ben: TestUser;
+    let ana: Person;
+    let ben: Person;
     let publicSite: string;
     let privateSite: string;
 
     beforeAll(async () => {
       await load();
       browser = await chromium.launch();
-      ana = newUser("Ana", PASSWORD);
-      ben = newUser("Ben", PASSWORD);
+      ana = await signUp("Ana");
+      ben = await signUp("Ben");
       publicSite = uniqueName("sdkpub");
       privateSite = uniqueName("sdkpriv");
       await deploySite(ana, publicSite, FILES, PUBLIC);
@@ -104,9 +120,8 @@ describe.runIf(enabled && config.profile === "default")(
       ctx: BrowserContext;
       page: Page;
     }> {
-      const ctx = await browser.newContext();
-      const page = await ctx.newPage();
-      if (signedIn) await signInTo(page, ben, privateSite, "/");
+      const { ctx, page } = await contextFor(browser, signedIn ? ben : null);
+      if (signedIn) await signInTo(page, privateSite, "/");
       return { ctx, page };
     }
 
@@ -129,15 +144,22 @@ describe.runIf(enabled && config.profile === "default")(
     });
 
     test("M2-SDK-003 auth.signIn() goes through sign-in and back to the same page", async () => {
-      const { ctx, page } = await context(false);
+      // Ben has a platform session but has never signed in to this site.
+      const { ctx, page } = await contextFor(browser, ben);
       await page.goto(`${siteUrl(publicSite)}page.html?x=1`);
-      await page.evaluate(() => {
-        void window.dropsite.auth.signIn();
-      });
-      await completeSignIn(page, ben);
-      await page.waitForURL(`${siteUrl(publicSite)}page.html?x=1`, {
+      expect(await user(page)).toBeNull();
+      // Started after evaluate returns: signIn() navigates away at once.
+      // The page starts on the URL it comes back to, so wait until it has
+      // left before waiting for the return.
+      const start = page.url();
+      const left = page.waitForURL((url) => url.href !== start, {
         timeout: 15_000,
       });
+      await page.evaluate(() => {
+        setTimeout(() => void window.dropsite.auth.signIn(), 0);
+      });
+      await left;
+      await completeSignIn(page, `${siteUrl(publicSite)}page.html?x=1`);
       expect(await user(page)).toMatchObject({ id: ben.id });
       await ctx.close();
     });
@@ -364,12 +386,11 @@ describe.runIf(enabled && config.profile === "short-tokens")(
     });
 
     test("M2-SDK-009 a call 30 seconds after the first uses a newer token", async () => {
-      const ben = newUser("Ben", PASSWORD);
+      const ben = await signUp("Ben");
       const site = uniqueName("sdktok");
       await deploySite(ben, site, FILES, {});
-      const ctx = await browser.newContext();
-      const page = await ctx.newPage();
-      await signInTo(page, ben, site, "/");
+      const { ctx, page } = await contextFor(browser, ben);
+      await signInTo(page, site, "/");
       const tokens: string[] = [];
       page.on("request", (r) => {
         if (r.url().startsWith(apiOrigin) && r.method() === "GET") {

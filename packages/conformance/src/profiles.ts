@@ -27,6 +27,29 @@ export const PROFILES = {
     DROPSITE_RESERVED_NAMES: "medium",
     DROPSITE_SITE_TOKEN_SECONDS: "20",
   },
+  // M2-DB-011 to 013 and the byte quota of M2-FILES-005.
+  small: {
+    DROPSITE_RESERVED_NAMES: "medium",
+    DROPSITE_MAX_DOCUMENTS_PER_SITE: "5",
+    DROPSITE_MAX_COLLECTIONS_PER_SITE: "2",
+    DROPSITE_RATE_WRITES_PER_MINUTE: "5",
+    DROPSITE_MAX_SITE_UPLOAD_BYTES: "1000",
+  },
+  // M2-ACCT-011 and the file-count quota of M2-FILES-005.
+  publishing: {
+    DROPSITE_RESERVED_NAMES: "medium",
+    DROPSITE_PUBLISHERS: "all",
+    DROPSITE_MAX_FILES_PER_SITE: "1",
+  },
+  // M2-ACCT-002.
+  closed: {
+    DROPSITE_RESERVED_NAMES: "medium",
+    DROPSITE_SIGNUP: "closed",
+  },
+  // Criteria that use up per-client-IP limits nobody can configure (device
+  // flow starts, failed sign-ins), kept in the registry across restarts.
+  // conformance.sh runs this profile last.
+  limits: { DROPSITE_RESERVED_NAMES: "medium" },
 } as const satisfies Record<string, Record<string, string>>;
 
 export type Profile = keyof typeof PROFILES;
