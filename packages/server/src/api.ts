@@ -26,6 +26,8 @@ export interface ApiDependencies {
   auth: Auth;
   /** Per-site documents and file records (milestone 2). */
   database: Database;
+  /** The browser SDK (`@dropsite/sdk` dist/sdk.js) served at `/_ds/sdk.js`. */
+  sdkScript?: string;
   logger?: Logger;
   /** Current time. Tests pass a controllable clock. */
   clock?: () => Date;
@@ -58,6 +60,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
         clock,
         database: deps.database,
         storage: deps.storage,
+        sdkScript: deps.sdkScript,
       });
       platformRoutes(app, {
         config: deps.config,

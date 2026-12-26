@@ -10,12 +10,13 @@
     "start": "tsx src/main.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/main.js --external:pg-native --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\""
+    "build": "node ../sdk/scripts/build.mjs && esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/main.js --external:pg-native --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" && cp ../sdk/dist/sdk.js dist/sdk.js"
   },
   "dependencies": {
     "@dropsite/adapter-auth-better-auth": "workspace:*",
     "@dropsite/adapter-db-postgres": "workspace:*",
     "@dropsite/adapter-storage-fs": "workspace:*",
+    "@dropsite/sdk": "workspace:*",
     "@dropsite/server": "workspace:*",
     "@hono/node-server": "^1.19.20",
     "pg": "^8.23.1"

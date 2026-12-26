@@ -209,4 +209,15 @@ describeProfile("default", "edge", () => {
     expect(res.status).toBe(404);
     expect(res.text).not.toContain(".keep");
   });
+
+  test("M2-EDGE-008 a private site serves /_ds/sdk.js without a session", async () => {
+    const site = uniqueName("sdkjs");
+    expect((await claim(ana, site)).status).toBe(201);
+    const res = await edgeGet(site, "/_ds/sdk.js");
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe("text/javascript; charset=utf-8");
+    expect(res.headers["cache-control"]).toBe("public, max-age=300");
+    expect(res.headers.etag).toBeTruthy();
+    expect(res.text).toContain("dropsite");
+  });
 });

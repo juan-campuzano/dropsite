@@ -22,6 +22,11 @@ export const PROFILES = {
     DROPSITE_RESERVED_NAMES: "medium",
     DROPSITE_RATE_CLAIMS_PER_HOUR: "100",
   },
+  // M2-SDK-009 waits for a site token to come near its expiry.
+  "short-tokens": {
+    DROPSITE_RESERVED_NAMES: "medium",
+    DROPSITE_SITE_TOKEN_SECONDS: "20",
+  },
 } as const satisfies Record<string, Record<string, string>>;
 
 export type Profile = keyof typeof PROFILES;

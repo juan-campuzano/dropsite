@@ -1,27 +1,44 @@
 /**
- * dropsite browser SDK (placeholder).
- *
- * Planned surface:
- *   dropsite.db.collection(name).create / list / update / delete / subscribe
- *   dropsite.files.upload(file)
- *   dropsite.realtime.channel(name)
- *   dropsite.ai.chat(messages)
- *   dropsite.auth.user()
+ * dropsite browser SDK (spec/milestone-2/sdk.md): `auth`, `db` and `files`
+ * for a site's pages. Pages without a bundler load the same API from
+ * `/_ds/sdk.js`, which defines `window.dropsite`.
  */
-export const version = "0.0.0";
+import { createDropsite } from "./client.js";
+import type { Dropsite } from "./types.js";
 
-function notImplemented(feature: string): never {
-  throw new Error(`dropsite sdk: ${feature} is not implemented yet`);
+export { createDropsite } from "./client.js";
+export type { DropsiteEnvironment } from "./client.js";
+export { DropsiteError } from "./errors.js";
+export type { SdkErrorCode } from "./errors.js";
+export type * from "./types.js";
+
+export const version = "0.2.0";
+
+let instance: Dropsite | null = null;
+/** The SDK bound to the current page, made on first use. */
+function current(): Dropsite {
+  instance ??= createDropsite({
+    fetch: (input, init) => globalThis.fetch(input, init),
+    location: globalThis.location,
+    crypto: globalThis.crypto,
+  });
+  return instance;
 }
 
-export const db = {
-  collection(name: string) {
-    return notImplemented(`db.collection("${name}")`);
-  },
+export const auth: Dropsite["auth"] = {
+  user: () => current().auth.user(),
+  signIn: (options) => current().auth.signIn(options),
+  signOut: () => current().auth.signOut(),
 };
 
-export const auth = {
-  user() {
-    return notImplemented("auth.user()");
-  },
+export const db: Dropsite["db"] = {
+  collection: <T = Record<string, unknown>>(name: string) =>
+    current().db.collection<T>(name),
+};
+
+export const files: Dropsite["files"] = {
+  upload: (file, options) => current().files.upload(file, options),
+  get: (id) => current().files.get(id),
+  list: (options) => current().files.list(options),
+  delete: (id) => current().files.delete(id),
 };

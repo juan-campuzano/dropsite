@@ -15,7 +15,7 @@ ENV NODE_ENV=production \
     PORT=3000 \
     DROPSITE_SITES_DIR=/srv/sites
 WORKDIR /app
-COPY --from=build /repo/packages/server-node/dist/main.js /app/main.js
+COPY --from=build /repo/packages/server-node/dist/main.js /repo/packages/server-node/dist/sdk.js /app/
 RUN printf '#!/bin/sh\nexec node /app/main.js "$@"\n' > /usr/local/bin/dropsite-server \
     && chmod +x /usr/local/bin/dropsite-server \
     && mkdir -p /srv/sites \
