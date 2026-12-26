@@ -55,11 +55,10 @@ Unless a criterion says otherwise:
   `DROPSITE_RATE_CLAIMS_PER_HOUR=100` and Ana owns 20 sites, when Ana claims
   another free name, then the answer is `403 site_limit_reached` with
   `details.max` = 20.
-- **M1-NAME-009** When claiming with `"visibility": "private"` or
-  `"visibility": "signed-in"`, then the answer is
-  `400 visibility_not_supported` and no site is created; with
-  `"visibility": "public"` the answer is `201`.
-- **M1-NAME-010** Given a new site, then its `visibility` is `public`, its
+- M1-NAME-009 (removed in milestone 2: new sites are private by default.
+  M2-VIS-001 to M2-VIS-003 replace it.)
+- **M1-NAME-010** Given a new site, then its `visibility` is `private`
+  (`public` before milestone 2), its
   `liveDeployId` is `null`, and its `url` is
   `<scheme>://<name>.<apps-domain>[:<port>]/`.
 

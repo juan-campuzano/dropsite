@@ -531,5 +531,341 @@ export function describeRegistryContract(
         );
       });
     });
+    describe("milestone 2: sites", () => {
+      test("each claim of a name gets a new incarnation id", async () => {
+        const first = await registry.claimSite("inc-site", ana.id, claimOpts());
+        if (first.kind !== "created") throw new Error("claim failed");
+        expect(first.site.id).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+        await registry.deleteSite("inc-site", { now: T0, cooldownUntil: T0 });
+        const second = await registry.claimSite(
+          "inc-site",
+          ana.id,
+          claimOpts(at(1)),
+        );
+        if (second.kind !== "created") throw new Error("claim failed");
+        expect(second.site.id).not.toBe(first.site.id);
+      });
+
+      test("claims keep the visibility asked for, and setSiteVisibility changes it", async () => {
+        const result = await registry.claimSite("vis-site", ana.id, {
+          now: T0,
+          maxSites: 20,
+          visibility: "private",
+        });
+        if (result.kind !== "created") throw new Error("claim failed");
+        expect(result.site.visibility).toBe("private");
+        const updated = await registry.setSiteVisibility(
+          "vis-site",
+          "signed-in",
+        );
+        expect(updated).toMatchObject({
+          name: "vis-site",
+          visibility: "signed-in",
+        });
+        expect((await registry.getSite("vis-site"))?.visibility).toBe(
+          "signed-in",
+        );
+        expect(
+          await registry.setSiteVisibility("no-site", "public"),
+        ).toBeNull();
+      });
+
+      test("getUser finds users by id", async () => {
+        expect(await registry.getUser(ana.id)).toMatchObject(ana);
+        expect(await registry.getUser("usr_nobody")).toBeNull();
+      });
+    });
+
+    describe("milestone 2: account tokens", () => {
+      const hash = (token: string) =>
+        createHash("sha256").update(token).digest("hex");
+      const token = (id: string, kind: "pat" | "cli", userId = ana.id) => ({
+        id,
+        userId,
+        tokenHash: hash(id),
+        label: id,
+        kind,
+        createdAt: T0.toISOString(),
+        expiresAt: kind === "cli" ? at(days(90)).toISOString() : null,
+      });
+
+      test("findAccessToken returns the token with its kind and records the use", async () => {
+        await registry.createAccountToken(token("tok_pat", "pat"));
+        const found = await registry.findAccessToken(hash("tok_pat"), {
+          now: at(5),
+          cliIdleDays: 90,
+        });
+        expect(found).toMatchObject({
+          id: "tok_pat",
+          kind: "pat",
+          userId: ana.id,
+          expiresAt: null,
+        });
+        expect(found?.lastUsedAt).not.toBeNull();
+        expect(
+          await registry.findAccessToken(hash("nope"), {
+            now: T0,
+            cliIdleDays: 90,
+          }),
+        ).toBeNull();
+      });
+
+      test("M2-TOKEN-006 a CLI token stops working after 90 days without use, and use extends it", async () => {
+        await registry.createAccountToken(token("tok_cli", "cli"));
+        const used = await registry.findAccessToken(hash("tok_cli"), {
+          now: at(days(80)),
+          cliIdleDays: 90,
+        });
+        expect(used?.expiresAt).toBe(at(days(170)).toISOString());
+        expect(
+          await registry.findAccessToken(hash("tok_cli"), {
+            now: at(days(169)),
+            cliIdleDays: 90,
+          }),
+        ).not.toBeNull();
+        expect(
+          await registry.findAccessToken(hash("tok_cli"), {
+            now: at(days(169 + 91)),
+            cliIdleDays: 90,
+          }),
+        ).toBeNull();
+        expect(
+          await registry.findUserByTokenHash(hash("tok_cli"), {
+            now: at(days(400)),
+          }),
+        ).toBeNull();
+      });
+
+      test("list, count and revoke only the user's unrevoked tokens", async () => {
+        await registry.createAccountToken(token("tok_1", "pat"));
+        await registry.createAccountToken(token("tok_2", "cli"));
+        await registry.createAccountToken(token("tok_3", "pat", ben.id));
+        expect(
+          (await registry.listAccountTokens(ana.id)).map((t) => t.id),
+        ).toEqual(["tok_1", "tok_2"]);
+        expect(
+          await registry.countActiveAccountTokens(ana.id, { now: T0 }),
+        ).toBe(2);
+        expect(
+          await registry.revokeAccountToken(ben.id, "tok_1", { now: T0 }),
+        ).toBe(false);
+        expect(
+          await registry.revokeAccountToken(ana.id, "tok_1", { now: T0 }),
+        ).toBe(true);
+        expect(
+          await registry.revokeAccountToken(ana.id, "tok_1", { now: T0 }),
+        ).toBe(false);
+        expect(
+          (await registry.listAccountTokens(ana.id)).map((t) => t.id),
+        ).toEqual(["tok_2"]);
+        expect(
+          await registry.countActiveAccountTokens(ana.id, {
+            now: at(days(91)),
+          }),
+        ).toBe(0);
+        expect(
+          await registry.findAccessToken(hash("tok_1"), {
+            now: at(1),
+            cliIdleDays: 90,
+          }),
+        ).toBeNull();
+      });
+    });
+
+    describe("milestone 2: invites and consents", () => {
+      const siteId = async (name: string) => {
+        const result = await registry.claimSite(name, ana.id, claimOpts());
+        if (result.kind !== "created") throw new Error("claim failed");
+        return result.site.id;
+      };
+
+      test("invites are added once, listed by email, removed, and limited", async () => {
+        const id = await siteId("inv-site");
+        expect(
+          await registry.addInvite(id, "ben@example.com", { now: T0, max: 2 }),
+        ).toMatchObject({ kind: "created" });
+        expect(
+          await registry.addInvite(id, "ben@example.com", {
+            now: at(1),
+            max: 2,
+          }),
+        ).toMatchObject({
+          kind: "existing",
+          invite: { email: "ben@example.com", createdAt: T0.toISOString() },
+        });
+        await registry.addInvite(id, "abe@example.com", { now: T0, max: 2 });
+        expect(
+          await registry.addInvite(id, "cid@example.com", { now: T0, max: 2 }),
+        ).toEqual({ kind: "limit_reached" });
+        expect((await registry.listInvites(id)).map((i) => i.email)).toEqual([
+          "abe@example.com",
+          "ben@example.com",
+        ]);
+        expect(await registry.isInvited(id, "ben@example.com")).toBe(true);
+        expect(await registry.removeInvite(id, "ben@example.com")).toBe(true);
+        expect(await registry.removeInvite(id, "ben@example.com")).toBe(false);
+        expect(await registry.isInvited(id, "ben@example.com")).toBe(false);
+      });
+
+      test("invites and consents belong to one incarnation of a site", async () => {
+        const first = await siteId("gone-site");
+        await registry.addInvite(first, "ben@example.com", {
+          now: T0,
+          max: 100,
+        });
+        await registry.grantConsent(ben.id, first, { now: T0 });
+        await registry.deleteSite("gone-site", { now: T0, cooldownUntil: T0 });
+        const second = await siteId("gone-site");
+        expect(await registry.listInvites(second)).toEqual([]);
+        expect(await registry.hasConsent(ben.id, second)).toBe(false);
+        expect(await registry.listConsents(ben.id)).toEqual([]);
+      });
+
+      test("consents are granted once, listed with the site name, and revoked", async () => {
+        const id = await siteId("con-site");
+        await registry.grantConsent(ben.id, id, { now: T0 });
+        await registry.grantConsent(ben.id, id, { now: at(5) });
+        expect(await registry.hasConsent(ben.id, id)).toBe(true);
+        expect(await registry.hasConsent(ana.id, id)).toBe(false);
+        expect(await registry.listConsents(ben.id)).toEqual([
+          { site: "con-site", siteId: id, createdAt: T0.toISOString() },
+        ]);
+        expect(await registry.revokeConsent(ben.id, id)).toBe(true);
+        expect(await registry.revokeConsent(ben.id, id)).toBe(false);
+        expect(await registry.hasConsent(ben.id, id)).toBe(false);
+      });
+    });
+
+    describe("milestone 2: sign-in codes", () => {
+      const code = (codeHash: string, expiresAt = at(60)) => ({
+        codeHash,
+        userId: ben.id,
+        siteId: "site_x",
+        site: "x-site",
+        codeChallenge: "c".repeat(43),
+        redirectUri: "http://x-site.apps.localhost:8080/_ds/callback",
+        expiresAt: expiresAt.toISOString(),
+      });
+
+      test("an authorization code is consumed once", async () => {
+        await registry.createAuthorizationCode(code("a".repeat(64)));
+        expect(
+          await registry.consumeAuthorizationCode("a".repeat(64), {
+            now: at(1),
+          }),
+        ).toEqual(code("a".repeat(64)));
+        expect(
+          await registry.consumeAuthorizationCode("a".repeat(64), {
+            now: at(2),
+          }),
+        ).toBeNull();
+        expect(
+          await registry.consumeAuthorizationCode("f".repeat(64), {
+            now: at(2),
+          }),
+        ).toBeNull();
+      });
+
+      test("an expired authorization code is refused", async () => {
+        await registry.createAuthorizationCode(code("b".repeat(64)));
+        expect(
+          await registry.consumeAuthorizationCode("b".repeat(64), {
+            now: at(60),
+          }),
+        ).toBeNull();
+      });
+
+      test("concurrent redemptions of one code succeed once", async () => {
+        await registry.createAuthorizationCode(code("c".repeat(64)));
+        const results = await Promise.all(
+          Array.from({ length: 8 }, () =>
+            registry.consumeAuthorizationCode("c".repeat(64), { now: at(1) }),
+          ),
+        );
+        expect(results.filter((r) => r !== null)).toHaveLength(1);
+      });
+    });
+
+    describe("milestone 2: device codes", () => {
+      const device = (hash: string, userCode: string) => ({
+        deviceCodeHash: hash,
+        userCode,
+        clientName: "dropsite CLI on test",
+        createdAt: T0.toISOString(),
+        expiresAt: at(600).toISOString(),
+        intervalSeconds: 5,
+      });
+
+      test("pending, slow down, approve once, then invalid", async () => {
+        await registry.createDeviceCode(device("d".repeat(64), "BCDFGHJK"));
+        expect(
+          await registry.pollDeviceCode("d".repeat(64), { now: at(1) }),
+        ).toEqual({ kind: "pending" });
+        expect(
+          await registry.pollDeviceCode("d".repeat(64), { now: at(2) }),
+        ).toEqual({ kind: "slow_down" });
+        expect(
+          await registry.findDeviceCodeByUserCode("BCDFGHJK", { now: at(3) }),
+        ).toMatchObject({
+          clientName: "dropsite CLI on test",
+        });
+        expect(
+          await registry.decideDeviceCode(
+            "BCDFGHJK",
+            { approve: true, userId: ana.id },
+            { now: at(3) },
+          ),
+        ).toBe(true);
+        expect(
+          await registry.decideDeviceCode(
+            "BCDFGHJK",
+            { approve: false },
+            { now: at(3) },
+          ),
+        ).toBe(false);
+        expect(
+          await registry.findDeviceCodeByUserCode("BCDFGHJK", { now: at(3) }),
+        ).toBeNull();
+        expect(
+          await registry.pollDeviceCode("d".repeat(64), { now: at(10) }),
+        ).toEqual({
+          kind: "approved",
+          userId: ana.id,
+          clientName: "dropsite CLI on test",
+        });
+        expect(
+          await registry.pollDeviceCode("d".repeat(64), { now: at(20) }),
+        ).toEqual({ kind: "invalid" });
+      });
+
+      test("denied and expired codes", async () => {
+        await registry.createDeviceCode(device("e".repeat(64), "LMNPQRST"));
+        await registry.decideDeviceCode(
+          "LMNPQRST",
+          { approve: false },
+          { now: at(1) },
+        );
+        expect(
+          await registry.pollDeviceCode("e".repeat(64), { now: at(2) }),
+        ).toEqual({ kind: "denied" });
+        await registry.createDeviceCode(device("f".repeat(64), "VWXZBCDF"));
+        expect(
+          await registry.pollDeviceCode("f".repeat(64), { now: at(600) }),
+        ).toEqual({ kind: "expired" });
+        expect(
+          await registry.findDeviceCodeByUserCode("VWXZBCDF", { now: at(600) }),
+        ).toBeNull();
+        expect(
+          await registry.decideDeviceCode(
+            "VWXZBCDF",
+            { approve: true, userId: ana.id },
+            { now: at(600) },
+          ),
+        ).toBe(false);
+        expect(
+          await registry.pollDeviceCode("0".repeat(64), { now: at(1) }),
+        ).toEqual({ kind: "invalid" });
+      });
+    });
   });
 }

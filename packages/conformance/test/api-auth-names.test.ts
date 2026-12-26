@@ -144,27 +144,45 @@ describeProfile("default", "names", () => {
     });
   });
 
-  test("M1-NAME-009 only public visibility is accepted", async () => {
+  test("M2-VIS-001 a site claimed without visibility is private", async () => {
     const ana = newUser("Ana");
-    const name = uniqueName("vis");
-    for (const visibility of ["private", "signed-in"]) {
-      const res = await claim(ana, name, { visibility });
-      expect(res.status).toBe(400);
-      expect(res.body.error.code).toBe("visibility_not_supported");
+    const res = await claim(ana, uniqueName("vis"));
+    expect(res.status).toBe(201);
+    expect(res.body.visibility).toBe("private");
+  });
+
+  test("M2-VIS-002 claims accept signed-in and public, and refuse other values", async () => {
+    const ana = newUser("Ana");
+    for (const visibility of ["signed-in", "public"]) {
+      const res = await claim(ana, uniqueName("vis"), { visibility });
+      expect(res.status).toBe(201);
+      expect(res.body.visibility).toBe(visibility);
     }
+    const name = uniqueName("vis");
+    const res = await claim(ana, name, { visibility: "secret" });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("invalid_request");
     expect(
       (await api("GET", `/sites/${name}`, { token: ana.token })).status,
     ).toBe(404);
-    expect((await claim(ana, name, { visibility: "public" })).status).toBe(201);
   });
 
-  test("M1-NAME-010 a new site is public, has no live deploy, and has the documented URL", async () => {
+  test("M2-VIS-003 claiming an owned private site with public keeps it private", async () => {
+    const ana = newUser("Ana");
+    const name = uniqueName("vis");
+    expect((await claim(ana, name)).status).toBe(201);
+    const res = await claim(ana, name, { visibility: "public" });
+    expect(res.status).toBe(200);
+    expect(res.body.visibility).toBe("private");
+  });
+
+  test("M1-NAME-010 a new site is private, has no live deploy, and has the documented URL", async () => {
     const ana = newUser("Ana");
     const name = uniqueName("fresh");
     const res = await claim(ana, name);
     expect(res.body).toMatchObject({
       name,
-      visibility: "public",
+      visibility: "private",
       liveDeployId: null,
       lastDeployedAt: null,
       ownerId: ana.id,

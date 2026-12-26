@@ -5,6 +5,7 @@ import { createMemoryRegistry } from "../src/testing/index.js";
 import {
   ACCESS_TOKEN_PATTERN,
   generateAccessToken,
+  generateCliToken,
   hashToken,
 } from "../src/tokens.js";
 import { recordingStorage, testConfig, type ErrorJson } from "./helpers.js";
@@ -134,5 +135,48 @@ describe("personal access tokens", () => {
       storage: recordingStorage(),
     });
     expect((await down.request("/healthz")).status).toBe(503);
+  });
+});
+
+describe("CLI tokens", () => {
+  test("M2-TOKEN-006 a CLI token works until 90 days pass without use", async () => {
+    const registry = createMemoryRegistry();
+    let now = new Date("2027-01-10T15:00:00.000Z").getTime();
+    const clock = () => new Date(now);
+    const day = 24 * 60 * 60 * 1000;
+    await registry.createUser({
+      id: "usr_ana",
+      name: "Ana",
+      email: "ana@example.com",
+      createdAt: clock().toISOString(),
+    });
+    const token = generateCliToken();
+    await registry.createAccountToken({
+      id: "tok_cli",
+      userId: "usr_ana",
+      tokenHash: hashToken(token),
+      label: "dropsite CLI",
+      kind: "cli",
+      createdAt: clock().toISOString(),
+      expiresAt: new Date(now + 90 * day).toISOString(),
+    });
+    const app = createApi({
+      config: testConfig(),
+      registry,
+      storage: recordingStorage(),
+      clock,
+    });
+    const me = () =>
+      app.request("/v1/me", { headers: { Authorization: `Bearer ${token}` } });
+    now += 89 * day;
+    expect((await me()).status).toBe(200);
+    now += 89 * day;
+    expect((await me()).status).toBe(200);
+    now += 91 * day;
+    const res = await me();
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as ErrorJson).error.code).toBe(
+      "unauthenticated",
+    );
   });
 });

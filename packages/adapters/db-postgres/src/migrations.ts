@@ -72,4 +72,60 @@ CREATE TABLE rate_limits (
 );
 `,
   },
+  {
+    version: 2,
+    name: "milestone 2 registry",
+    sql: `
+-- One id per incarnation of a name (spec/milestone-2/README.md).
+ALTER TABLE sites
+  ADD COLUMN id text NOT NULL DEFAULT ('site_' || replace(gen_random_uuid()::text, '-', ''));
+CREATE UNIQUE INDEX sites_id_key ON sites (id);
+
+-- Personal and CLI tokens (spec/milestone-2/tokens-and-cli-login.md).
+ALTER TABLE access_tokens
+  ADD COLUMN kind text NOT NULL DEFAULT 'pat' CHECK (kind IN ('pat', 'cli')),
+  ADD COLUMN expires_at timestamptz;
+
+CREATE TABLE site_invites (
+  site_id     text NOT NULL REFERENCES sites (id),
+  email       text NOT NULL CHECK (email = lower(email)),
+  created_at  timestamptz NOT NULL,
+  PRIMARY KEY (site_id, email)
+);
+
+CREATE TABLE site_consents (
+  user_id     text NOT NULL,
+  site_id     text NOT NULL REFERENCES sites (id),
+  created_at  timestamptz NOT NULL,
+  PRIMARY KEY (user_id, site_id)
+);
+
+-- One-time codes of the site sign-in flow, stored as hashes.
+CREATE TABLE authorization_codes (
+  code_hash       text PRIMARY KEY CHECK (code_hash ~ '^[0-9a-f]{64}$'),
+  user_id         text NOT NULL,
+  site_id         text NOT NULL,
+  site            text NOT NULL,
+  code_challenge  text NOT NULL,
+  redirect_uri    text NOT NULL,
+  expires_at      timestamptz NOT NULL,
+  used_at         timestamptz
+);
+
+-- Device-code flow for the CLI, device codes stored as hashes.
+CREATE TABLE device_codes (
+  device_code_hash  text PRIMARY KEY CHECK (device_code_hash ~ '^[0-9a-f]{64}$'),
+  user_code         text NOT NULL,
+  client_name       text,
+  created_at        timestamptz NOT NULL,
+  expires_at        timestamptz NOT NULL,
+  interval_seconds  integer NOT NULL,
+  decision          text CHECK (decision IN ('approved', 'denied')),
+  decided_user_id   text,
+  last_polled_at    timestamptz,
+  used_at           timestamptz
+);
+CREATE INDEX device_codes_user_code_idx ON device_codes (user_code);
+`,
+  },
 ];

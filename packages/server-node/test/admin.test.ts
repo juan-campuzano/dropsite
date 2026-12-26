@@ -14,6 +14,7 @@ import { runAdmin } from "../src/admin.js";
 
 const config = loadConfig({
   DROPSITE_UPLOAD_SECRET: "0123456789abcdef0123456789abcdef",
+  DROPSITE_AUTH_SECRET: "fedcba9876543210fedcba9876543210-auth",
 });
 
 async function admin(registry: Registry, ...argv: string[]) {
