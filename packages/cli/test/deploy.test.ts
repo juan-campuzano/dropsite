@@ -344,7 +344,15 @@ describe("dropsite init", () => {
       created: string[];
     };
     expect(json.site.name).toBe("json-site");
-    expect(json.created).toEqual(["dropsite.json", "index.html"]);
+    expect(json.created).toEqual([
+      "dropsite.json",
+      "index.html",
+      "AGENTS.md",
+      ".claude/skills/dropsite-deploy/SKILL.md",
+      ".claude/skills/dropsite-db/SKILL.md",
+      ".claude/skills/dropsite-files/SKILL.md",
+      ".claude/skills/dropsite-auth/SKILL.md",
+    ]);
   });
 
   test("M1-CLI-015 init never overwrites an existing index.html", async () => {

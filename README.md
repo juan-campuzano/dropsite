@@ -73,7 +73,7 @@ apps/
 deploy/
   aws/            CDK: S3, CloudFront, Lambda, AppSync Events, Budgets
   docker/         Compose: Caddy with wildcard + server + Postgres
-skills/           agent skills that `dropsite init` copies into a project
+skills/           agent skills for milestone 4 (the ones `dropsite init` writes are in packages/cli/templates)
 spec/             OpenAPI for the API and SDK types
 examples/         live voting, multiplayer cursors, AI chat
 docs/
