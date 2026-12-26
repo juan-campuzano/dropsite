@@ -4,6 +4,7 @@ import type { Registry } from "../src/ports.js";
 import {
   createMemoryAuth,
   createMemoryRegistry,
+  createMemoryDatabase,
 } from "../src/testing/index.js";
 import {
   ACCESS_TOKEN_PATTERN,
@@ -42,6 +43,7 @@ describe("personal access tokens", () => {
     app = createApi({
       config,
       auth,
+      database: createMemoryDatabase(),
       registry,
       storage: recordingStorage(),
     });
@@ -144,6 +146,7 @@ describe("personal access tokens", () => {
     const down = createApi({
       config: testConfig(),
       auth,
+      database: createMemoryDatabase(),
       registry: { ...registry, ping: () => Promise.reject(new Error("down")) },
       storage: recordingStorage(),
     });
@@ -179,6 +182,7 @@ describe("CLI tokens", () => {
     const app = createApi({
       config: testConfig(),
       auth,
+      database: createMemoryDatabase(),
       registry,
       storage: recordingStorage(),
       clock,

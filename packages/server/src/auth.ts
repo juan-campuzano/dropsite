@@ -56,6 +56,14 @@ export function bearerAuth(
     const header = c.req.header("authorization") ?? "";
     const match = /^Bearer[ ]+(\S+)[ ]*$/i.exec(header);
     const token = match?.[1];
+    // Reads of a site's data and files may come without a token: the route
+    // allows them on public sites and answers 401 otherwise.
+    if (
+      header === "" &&
+      (c.req.method === "GET" || c.req.method === "HEAD") &&
+      (siteTokenTarget(c.req.method, c.req.path) ?? "") !== ""
+    )
+      return next();
     if (token?.startsWith(SITE_TOKEN_PREFIX) && opts.siteAuth) {
       await authenticateSiteToken(token, opts.siteAuth);
       return next();

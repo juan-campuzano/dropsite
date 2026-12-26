@@ -3,12 +3,13 @@ import { bearerAuth } from "./auth.js";
 import { siteCors } from "./cors.js";
 import type { Config } from "./config.js";
 import { silentLogger, type Logger } from "./logger.js";
-import type { Auth, Registry, SiteStorage } from "./ports.js";
+import type { Auth, Database, Registry, SiteStorage } from "./ports.js";
 import { platformRoutes } from "./routes/platform.js";
 import { createKeyedMutex } from "./mutex.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { accessRoutes } from "./routes/access.js";
 import { deployRoutes } from "./routes/deploys.js";
+import { documentRoutes } from "./routes/documents.js";
 import { meRoutes } from "./routes/me.js";
 import { siteRoutes } from "./routes/sites.js";
 import { siteSignInRoutes } from "./routes/site-sign-in.js";
@@ -22,6 +23,8 @@ export interface ApiDependencies {
   storage: SiteStorage;
   /** Users and sign-in on the API host (milestone 2). */
   auth: Auth;
+  /** Per-site documents and file records (milestone 2). */
+  database: Database;
   logger?: Logger;
   /** Current time. Tests pass a controllable clock. */
   clock?: () => Date;
@@ -42,6 +45,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
     healthChecks: [
       () => deps.registry.ping(),
       () => deps.auth.ping(),
+      () => deps.database.ping(),
       ...(deps.extraHealthChecks ?? []),
     ],
     platform: (app) => {
@@ -85,6 +89,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
       const routeDeps = {
         config: deps.config,
         registry: deps.registry,
+        database: deps.database,
         storage: deps.storage,
         clock,
         logger,
@@ -94,6 +99,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
       siteRoutes(api, routeDeps);
       deployRoutes(api, routeDeps);
       accessRoutes(api, routeDeps);
+      documentRoutes(api, routeDeps);
     },
   });
 }

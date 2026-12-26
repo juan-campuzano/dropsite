@@ -12,6 +12,7 @@ import {
 import {
   createMemoryAuth,
   createMemoryRegistry,
+  createMemoryDatabase,
 } from "@dropsite/server/testing";
 import { createStorageFsAdapter, type StorageFs } from "../src/index.js";
 
@@ -563,6 +564,7 @@ describe("upload endpoint over the API", () => {
       config,
       registry,
       auth: memoryAuth,
+      database: createMemoryDatabase(),
       storage,
       clock: () => now,
     });
@@ -685,6 +687,7 @@ describe("the full deploy protocol over the API with storage-fs", () => {
       config,
       registry,
       auth: memoryAuth,
+      database: createMemoryDatabase(),
       storage,
       clock: () => now,
     });

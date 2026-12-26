@@ -7,6 +7,7 @@ import type { KeyedMutex } from "../mutex.js";
 import type { RateLimiter } from "../rate-limit.js";
 import { isReservedName, isValidSiteName, siteUrl } from "../names.js";
 import type {
+  Database,
   Registry,
   SiteRecord,
   SiteStorage,
@@ -17,6 +18,7 @@ import { canPublish } from "./me.js";
 export interface SitesDependencies {
   config: Config;
   registry: Registry;
+  database: Database;
   storage: SiteStorage;
   clock: () => Date;
   logger: Logger;
@@ -122,8 +124,16 @@ function parseVisibilityUpdate(body: unknown): Visibility {
 
 /** `/sites` and `/sites/{site}` (spec/milestone-1/naming-and-ownership.md, spec/milestone-2/visibility-and-access.md). */
 export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
-  const { config, registry, storage, clock, logger, siteMutex, rateLimits } =
-    deps;
+  const {
+    config,
+    registry,
+    database,
+    storage,
+    clock,
+    logger,
+    siteMutex,
+    rateLimits,
+  } = deps;
 
   api.get("/sites", async (c) => {
     await rateLimits.request(c);
@@ -260,6 +270,9 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
       if (!(await registry.deleteSite(site.name, { now, cooldownUntil })))
         return false;
       await storage.removeSite(site.name);
+      // The incarnation id already keeps the data out of a new claim; this
+      // removes it (spec/milestone-2/data.md#site-deletion).
+      await database.deleteSiteData(site.id);
       return true;
     });
     if (!deleted) throw siteNotFound();

@@ -9,3 +9,5 @@ export type { MemoryAuth } from "./memory-auth.js";
 export { createRecordingStorage } from "./recording-storage.js";
 export { createMemoryStorage } from "./memory-storage.js";
 export type { MemoryStorage } from "./memory-storage.js";
+export { createMemoryDatabase } from "./memory-database.js";
+export { describeDatabaseContract } from "./database-contract.js";

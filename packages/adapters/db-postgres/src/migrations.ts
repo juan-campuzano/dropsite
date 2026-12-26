@@ -184,4 +184,72 @@ CREATE TABLE auth_verifications (
 CREATE INDEX auth_verifications_identifier_idx ON auth_verifications (identifier);
 `,
   },
+  {
+    version: 4,
+    name: "documents with row-level security",
+    sql: `
+-- The role every data call runs as (SET LOCAL ROLE): no BYPASSRLS, no login.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dropsite_data') THEN
+    BEGIN
+      CREATE ROLE dropsite_data NOLOGIN NOBYPASSRLS;
+    EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+    END;
+  END IF;
+  IF NOT pg_has_role(current_user, 'dropsite_data', 'MEMBER') THEN
+    EXECUTE format('GRANT dropsite_data TO %I', current_user);
+  END IF;
+  EXECUTE format('GRANT USAGE ON SCHEMA %I TO dropsite_data', current_schema());
+END
+$$;
+
+CREATE TABLE documents (
+  site_id     text NOT NULL,
+  id          text COLLATE "C" NOT NULL,
+  collection  text NOT NULL,
+  owner_id    text NOT NULL,
+  visibility  text NOT NULL CHECK (visibility IN ('site', 'owner')),
+  data        jsonb NOT NULL,
+  created_at  timestamptz NOT NULL,
+  updated_at  timestamptz NOT NULL,
+  PRIMARY KEY (site_id, id)
+);
+CREATE INDEX documents_listing_idx ON documents (site_id, collection, created_at, id);
+
+-- Document counts per collection, kept in the same transaction as each write,
+-- so limits count every document of the site, including owner documents the
+-- caller cannot read.
+CREATE TABLE collections (
+  site_id         text NOT NULL,
+  name            text COLLATE "C" NOT NULL,
+  document_count  integer NOT NULL CHECK (document_count >= 0),
+  PRIMARY KEY (site_id, name)
+);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON documents, collections TO dropsite_data;
+
+ALTER TABLE documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE documents FORCE ROW LEVEL SECURITY;
+ALTER TABLE collections ENABLE ROW LEVEL SECURITY;
+ALTER TABLE collections FORCE ROW LEVEL SECURITY;
+
+-- A row is visible only to its own site; an owner document also needs its
+-- owner or the site owner. Writes may only target the caller's site.
+CREATE POLICY documents_isolation ON documents
+  USING (
+    site_id = current_setting('dropsite.site_id', true)
+    AND (
+      visibility = 'site'
+      OR owner_id = current_setting('dropsite.user_id', true)
+      OR current_setting('dropsite.site_owner', true) = 'true'
+    )
+  )
+  WITH CHECK (site_id = current_setting('dropsite.site_id', true));
+
+CREATE POLICY collections_isolation ON collections
+  USING (site_id = current_setting('dropsite.site_id', true))
+  WITH CHECK (site_id = current_setting('dropsite.site_id', true));
+`,
+  },
 ];
