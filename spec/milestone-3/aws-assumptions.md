@@ -1,9 +1,9 @@
-# AWS assumptions
+# AWS and database assumptions
 
 The design doc marked some points as unconfirmed
 ([issue #18](https://github.com/juan-campuzano/dropsite/issues/18)). This page
-records what AWS documentation said on 26 December 2026, and what still needs
-a real AWS account. Documentation can change: check the linked pages again
+records what AWS and Neon documentation said on 26 December 2026, what was
+tested on a local PostgreSQL, and what still needs real accounts. Documentation can change: check the linked pages again
 when implementing.
 
 ## The design doc's questions
@@ -23,7 +23,7 @@ and which cannot switch to another role
 
 dropsite's server is the only database client, and it isolates sites by
 switching to the `dropsite_data` role with forced policies. **Neither Amplify
-path supports that.** Fallback: Aurora PostgreSQL.
+path supports that.** Fallback: Neon Postgres ([below](#neon-as-the-database)).
 
 ### Does Amplify's Better Auth support consent, device flow, PKCE and JWKS?
 
@@ -55,9 +55,8 @@ The documentation gives only the CLI command `aws amplifygen3 backend resume`,
 which a script can run; no API operation is documented, and nothing resumes a
 backend on its own
 ([capacity](https://docs.aws.amazon.com/amplify/latest/userguide/backend-capacity.html#backend-capacity-resume)).
-With Aurora the question goes away: any connection attempt resumes a paused
-cluster
-([auto-pause](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html)).
+With Neon the question goes away: a new connection wakes a suspended compute
+([compute lifecycle](https://neon.com/docs/introduction/compute-lifecycle)).
 
 ### Nameservers and CAA records of juan-campuzano.dev
 
@@ -73,11 +72,6 @@ dig CAA juan-campuzano.dev +short
 
 | Fact                                                                                                       | Source                                                                                                                                                                                                                                             |
 | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Aurora express configuration: no VPC, a managed internet access gateway, IAM authentication only           | [express configuration](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_GettingStartedAurora.AuroraPostgreSQL.ExpressConfig.html)                                                                                                |
-| CloudFormation has `WithExpressConfiguration`, and does not manage the writer instance it creates          | [DBCluster](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-rds-dbcluster.html)                                                                                                                                |
-| Minimum capacity 0 pauses after 5 minutes without connections; an open idle connection prevents it         | [auto-pause](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html)                                                                                                                                    |
-| Resuming takes about 15 seconds, 30 or more after a day paused                                             | same page                                                                                                                                                                                                                                          |
-| Aurora DSQL does not replace it: `ENABLE ROW LEVEL SECURITY` was rejected in January 2026                  | [third-party test](https://dev.classmethod.jp/articles/dsql-rls-unsupport/); no AWS release note announces it since                                                                                                                                |
 | CloudFront Functions: 10 KB of code, 2 MB of memory                                                        | [quotas](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html)                                                                                                                                                |
 | Runtime 2.0 has HMAC-SHA256 and KeyValueStore                                                              | [runtime 2.0](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/functions-javascript-runtime-20.html)                                                                                                                             |
 | `Host` is read-only in viewer request; viewer response functions do not run on 4xx and 5xx from the origin | [edge restrictions](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/edge-function-restrictions-all.html)                                                                                                                        |
@@ -88,20 +82,50 @@ dig CAA juan-campuzano.dev +short
 | S3 refuses an upload whose SHA-256 differs from `x-amz-checksum-sha256` (`BadDigest`)                      | [integrity](https://docs.aws.amazon.com/AmazonS3/latest/userguide/checking-object-integrity-upload.html)                                                                                                                                           |
 | A new SES account only sends to verified addresses until production access is granted                      | [SES](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html)                                                                                                                                                                    |
 
-## To verify on a real account
+## Neon as the database
 
-The first implementation issue is this spike. It creates billable resources,
-so it starts only when you provide an AWS account and say so. Each item has a
-fallback; a failed item changes this spec in a pull request before the code
-that depends on it.
+| Fact                                                                                                                                            | Source                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Runs in `aws-us-east-1`, chosen when the project is created                                                                                     | [regions](https://neon.com/docs/introduction/regions)                     |
+| Free: 100 CU-hours and 1 GB a project, 5 GB of transfer, at most 2 CU, 6 hours of restore history                                               | [plans](https://neon.com/docs/introduction/plans)                         |
+| Free computes suspend after 5 minutes of inactivity, which cannot be turned off                                                                 | [scale to zero](https://neon.com/docs/guides/scale-to-zero-guide)         |
+| Waking takes a few hundred milliseconds, longer after more than 7 days idle                                                                     | [compute lifecycle](https://neon.com/docs/introduction/compute-lifecycle) |
+| Idle open connections do not keep it awake and are closed; an open transaction does keep it awake                                               | same page                                                                 |
+| Free projects are not paused for inactivity                                                                                                     | [FAQ](https://neon.com/faqs/does-neon-pause-inactive-projects)            |
+| Running out of CU-hours suspends the compute until the next period; connections fail with `53000`                                               | [plans](https://neon.com/docs/introduction/plans)                         |
+| The owner role belongs to `neon_superuser`, which has `CREATEROLE` and `BYPASSRLS`                                                              | [roles](https://neon.com/docs/manage/roles)                               |
+| A role created with SQL does not belong to `neon_superuser`                                                                                     | same page                                                                 |
+| The pooler is PgBouncer in transaction mode: `SET LOCAL` and `set_config(..., true)` are safe; session `SET` and session advisory locks are not | [pooling](https://neon.com/docs/connect/connection-pooling)               |
 
-| #   | Verify                                                                                             | If it fails                                                              |
-| --- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| V1  | CDK can create the express cluster with minimum capacity 0, and it pauses and resumes              | Create the cluster with a script, or use a VPC cluster with the Data API |
-| V2  | `CREATE ROLE`, `SET LOCAL ROLE` and forced RLS work: the `db-postgres` contract tests pass         | Stop and revisit the database choice                                     |
-| V3  | A Lambda outside a VPC connects with an IAM token as a non-master role                             | Connect as the master user and document it                               |
-| V4  | A presigned upload with signed checksum and length works from the CLI and from a browser with CORS | Sign the checksum only and check the length at finalize                  |
-| V5  | The edge function with HMAC and KeyValueStore fits in 10 KB and in its compute limit               | Move the session check to Lambda@Edge                                    |
-| V6  | A KeyValueStore change is served within 30 seconds                                                 | Document the measured window                                             |
-| V7  | A 10 MiB user file streams from the Lambda URL through CloudFront                                  | Serve files from S3 with signed URLs                                     |
-| V8  | Removing the stack also removes the express writer instance                                        | Add the manual step to the teardown                                      |
+### Tested on a local PostgreSQL 16
+
+Not on Neon. With the current migrations applied by a role like Neon's owner
+(not a superuser, with `CREATEROLE` and `BYPASSRLS`):
+
+- **The migrations run, and `SET LOCAL ROLE dropsite_data` then fails** with
+  `permission denied to set role`: creating a role no longer includes the
+  right to switch to it, and the migration skips its grant.
+- With a separate `dropsite_app` role granted the data roles
+  `WITH INHERIT FALSE, SET TRUE`, the `documents` policies hold: another
+  site sees and writes nothing, another user does not see an owner document,
+  and without switching role no row is visible.
+- `dropsite_app` cannot create a role, alter the table or switch to the owner.
+- Through PgBouncer in transaction mode, with one server connection reused by
+  a second client, neither the role nor the site setting carried over.
+
+## To verify on real accounts
+
+The first implementation issue is this spike. It needs an AWS account and a
+Neon project, and creates billable AWS resources, so it starts only when you
+provide them and say so. Each item has a fallback; a failed item changes this
+spec in a pull request before the code that depends on it.
+
+| #   | Verify                                                                                             | If it fails                                             |
+| --- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| V1  | On Neon, the `db-postgres` contract and isolation tests pass as `dropsite_app` through the pooler  | Stop and revisit the database choice                    |
+| V2  | The owner can create `dropsite_app` with SQL, it has no `BYPASSRLS`, and it connects to the pooler | Create it with the Neon CLI and adjust its grants       |
+| V3  | From the Lambda, a first request after 10 minutes and after a day answers within a few seconds     | Raise the connection timeout and document the delay     |
+| V4  | A presigned upload with signed checksum and length works from the CLI and from a browser with CORS | Sign the checksum only and check the length at finalize |
+| V5  | The edge function with HMAC and KeyValueStore fits in 10 KB and in its compute limit               | Move the session check to Lambda@Edge                   |
+| V6  | A KeyValueStore change is served within 30 seconds                                                 | Document the measured window                            |
+| V7  | A 10 MiB user file streams from the Lambda URL through CloudFront                                  | Serve files from S3 with signed URLs                    |

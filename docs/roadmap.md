@@ -119,7 +119,7 @@ and 2.
 ## Milestone 3: AWS adapter on `*.apps.juan-campuzano.dev`
 
 **Goal.** The same contract runs on AWS for the maintainer's personal instance,
-at about 1.50 to 5 USD a month plus AI usage
+at about 0.50 to 1 USD a month plus AI usage
 ([cost](../spec/milestone-3/deploy.md#cost)).
 
 **In scope**
@@ -129,12 +129,12 @@ at about 1.50 to 5 USD a month plus AI usage
 - CloudFront pay-as-you-go: a CloudFront Function with KeyValueStore for
   routing and site sessions, and Lambda@Edge for not-found answers.
 - API on Lambda (Hono) at `api.juan-campuzano.dev`.
-- Aurora PostgreSQL Serverless v2 through `db-postgres`, and
+- Neon Postgres (outside AWS, Free plan) through `db-postgres`, and
   `auth-better-auth` inside the API.
 - CDK app in `deploy/aws`: bucket, distributions, certificates, delegated
-  `apps` Route 53 subzone, Lambdas, the database and a budget alarm.
-- A verification spike on a real account first
-  ([what it checks](../spec/milestone-3/aws-assumptions.md#to-verify-on-a-real-account)).
+  `apps` Route 53 subzone, Lambdas and a budget alarm.
+- A verification spike on real AWS and Neon accounts first
+  ([what it checks](../spec/milestone-3/aws-assumptions.md#to-verify-on-real-accounts)).
 
 **Out of scope:** AI, realtime, the mobile app, a separate domain for other
 people's public sites.

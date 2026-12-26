@@ -5,8 +5,8 @@ Each criterion is one test. Tests start their title with the criterion's ID.
 - **(unit)** runs in CI with no AWS account: the edge functions run in Node
   with a fake store and origin, `storage-s3` against a fake S3 client, and
   the CDK app is checked on its synthesized template.
-- **(live)** runs against a real AWS deployment, started by the operator. CI
-  has no AWS credentials. The run's output is attached to the tracking issue.
+- **(live)** runs against a real deployment on AWS and Neon, started by the
+  operator. CI has no credentials for them. The run's output is attached to the tracking issue.
 
 ## Edge (EDGE)
 
@@ -54,25 +54,30 @@ Each criterion is one test. Tests start their title with the criterion's ID.
   secret, then the answer is `403`.
 - **M3-API-002** (unit) Given two server instances finalizing deploys of one
   site at once, then the operations run one at a time.
-- **M3-API-003** (unit) Given the `dropsite_app` role, then it cannot create a
-  role, alter a table or bypass row-level security, and the `db-postgres`
-  contract and isolation tests pass as that role.
-- **M3-API-004** (unit) Given a connection the server closed for being idle,
-  then the next request succeeds on a new one.
-- **M3-API-005** (live) Given no traffic for 10 minutes, then the cluster is
-  paused, `GET /healthz` leaves it paused, and the next `GET /v1/me` answers
-  `200` within 60 seconds.
+- **M3-API-003** (unit) Given migrations applied by a role that is not a
+  superuser, then the `db-postgres` contract and isolation tests pass as
+  `dropsite_app`, which cannot create a role, alter a table, bypass row-level
+  security or read a data table without switching role.
+- **M3-API-004** (unit) Given a connection the server closed, then the next
+  request succeeds on a new one.
+- **M3-API-005** (live) Given no traffic for 10 minutes, then the compute is
+  suspended, `GET /healthz` leaves it suspended, and the next `GET /v1/me`
+  answers `200` within 15 seconds.
+- **M3-API-006** (unit) Given a PgBouncer in transaction mode with one server
+  connection, then the isolation tests pass for two sites in turn.
+- **M3-API-007** (unit) Given the database refuses connections with `53000`,
+  then API requests that need it answer `503 service_unavailable`.
 
 ## Deployment (DEPLOY)
 
 - **M3-DEPLOY-001** (unit) Then the synthesized template has a private bucket,
-  deletion protection, minimum capacity 0, maximum 1, a budget, and no secret
-  value.
+  a budget, no database resource and no secret value.
 - **M3-DEPLOY-002** (live) Given `deploy/aws/README.md` and a delegated
   domain, then `deploy.sh` ends with a working
   `https://<name>.<apps-domain>/` after `dropsite deploy`.
 - **M3-DEPLOY-003** (live) Given the teardown steps, then no billable resource
-  of the app remains, except a snapshot the operator chose to keep.
+  of the app remains, on AWS or Neon, except a dump the operator chose to
+  keep.
 
 ## Milestones 1 and 2 on AWS
 

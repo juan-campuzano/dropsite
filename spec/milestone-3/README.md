@@ -14,14 +14,14 @@ another operator passes their own.
 
 ## Documents
 
-| Document                                 | Covers                                                             |
-| ---------------------------------------- | ------------------------------------------------------------------ |
-| [aws-assumptions.md](aws-assumptions.md) | What the AWS documentation confirms, what it rules out, and V1-V8  |
-| [edge.md](edge.md)                       | CloudFront, the edge functions, caching and the consistency window |
-| [storage.md](storage.md)                 | `storage-s3`: layout, uploads, finalize, user files, cleanup       |
-| [api.md](api.md)                         | The server on Lambda, the database, admin commands, settings       |
-| [deploy.md](deploy.md)                   | The CDK app, the domain, teardown and cost                         |
-| [acceptance.md](acceptance.md)           | Acceptance criteria and how milestones 1 and 2 apply on AWS        |
+| Document                                 | Covers                                                                  |
+| ---------------------------------------- | ----------------------------------------------------------------------- |
+| [aws-assumptions.md](aws-assumptions.md) | What the documentation and tests confirm, what they rule out, and V1-V7 |
+| [edge.md](edge.md)                       | CloudFront, the edge functions, caching and the consistency window      |
+| [storage.md](storage.md)                 | `storage-s3`: layout, uploads, finalize, user files, cleanup            |
+| [api.md](api.md)                         | The server on Lambda, the database, admin commands, settings            |
+| [deploy.md](deploy.md)                   | The CDK app, the domain, teardown and cost                              |
+| [acceptance.md](acceptance.md)           | Acceptance criteria and how milestones 1 and 2 apply on AWS             |
 
 ## Changes from the design doc
 
@@ -30,24 +30,29 @@ Better Auth) behind the CloudFront Free plan. The documentation rules out
 three of those choices, and the other rows follow from that. Each row is a
 decision this spec asks you to approve.
 
-| Planned                                 | Proposed                                                                     | Why                                                                                                                                                        |
-| --------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Amplify Postgres through `db-postgrest` | Aurora PostgreSQL Serverless v2 (express configuration), `db-postgres`       | Amplify's direct connection is not subject to row-level security and cannot switch role; its Data API applies policies only to users of Amplify's own auth |
-| Amplify's managed Better Auth           | The `auth-better-auth` adapter of milestone 2, inside the API                | The `Auth` port needs operations managed auth does not give the server, such as setting a password                                                         |
-| CloudFront Free flat-rate plan          | CloudFront pay-as-you-go, inside its always-free tier                        | The Free plan has no KeyValueStore, custom cache policies or custom response headers                                                                       |
-| About 1 to 2 USD a month                | About 1.50 USD with light use, 5 USD with daily use ([cost](deploy.md#cost)) | Aurora bills the hours the database is awake                                                                                                               |
-| `db-postgrest` adapter                  | Dropped from milestone 3                                                     | Nothing uses it                                                                                                                                            |
-| Deploy visible after a CDN invalidation | Visible after a KeyValueStore update, a few seconds, with no invalidation    | Each version has its own object prefix                                                                                                                     |
+| Planned                                 | Proposed                                                      | Why                                                                                                                                                        |
+| --------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Amplify Postgres through `db-postgrest` | Neon Postgres (Free plan), `db-postgres`                      | Amplify's direct connection is not subject to row-level security and cannot switch role; its Data API applies policies only to users of Amplify's own auth |
+| Amplify's managed Better Auth           | The `auth-better-auth` adapter of milestone 2, inside the API | The `Auth` port needs operations managed auth does not give the server, such as setting a password                                                         |
+| CloudFront Free flat-rate plan          | CloudFront pay-as-you-go, inside its always-free tier         | The Free plan has no KeyValueStore, custom cache policies or custom response headers                                                                       |
+| About 1 to 2 USD a month                | About 0.50 to 1 USD ([cost](deploy.md#cost))                  | The database is free within its monthly allowance                                                                                                          |
+| `db-postgrest` adapter                  | Dropped from milestone 3                                      | Nothing uses it                                                                                                                                            |
+| Deploy visible after a CDN invalidation | Visible after a KeyValueStore update, with no invalidation    | Each version has its own object prefix                                                                                                                     |
 
-### The alternative for the database
+### The database: what Neon trades away
 
-Keeping Amplify's free Postgres is possible and costs about 0 USD for the
-database, with these losses: the isolation between sites would rest on the
-server code alone (no row-level security, which
-[milestone 2](../milestone-2/data.md#isolation) requires), and Amplify pauses
-a free backend after 7 days without use until someone runs
-`aws amplifygen3 backend resume`. This spec does not take that option. A
-Postgres outside AWS would also work with `db-postgres`; it was not evaluated.
+- The data lives outside the AWS account, in a second provider with its own
+  account and terms, and the CDK app does not manage it.
+- The API connects with a password, not an IAM role.
+- When the Free allowance runs out, sign-in, deploys and data stop until the
+  next month or a paid plan.
+- Restoring is limited to the last 6 hours, plus the operator's own dumps.
+
+Aurora PostgreSQL Serverless v2 keeps everything in AWS with IAM sign-in, at
+about 1.50 to 5 USD a month and about 15 seconds to wake; it was proposed
+first and not chosen. Supabase's free project pauses after a week without use.
+Amplify's free Postgres cannot enforce the row-level security that
+[milestone 2](../milestone-2/data.md#isolation) requires.
 
 ## What stays the same
 
@@ -60,13 +65,13 @@ Postgres outside AWS would also work with `db-postgres`; it was not evaluated.
 
 ## Changes to shared code
 
-| Where                       | Change                                                                                                                    |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `SiteStorage.setVisibility` | Also takes the site incarnation id. "Resolves once the edge will use it" becomes "once the edge's source of truth has it" |
-| New `SiteLock` port         | `run(site, fn)`: one deploy operation per site at a time, across processes. The keyed mutex implements it for Docker      |
-| `db-postgres`               | IAM token passwords, short-lived connections and a least-privilege app role ([api.md](api.md#database))                   |
-| Server core                 | Client address and site host from trusted edge headers; background work also runs as a scheduled task                     |
-| CLI                         | When an upload is refused, hash the file again and report a change on disk, whatever the refusal's code                   |
+| Where                       | Change                                                                                                                            |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `SiteStorage.setVisibility` | Also takes the site incarnation id. "Resolves once the edge will use it" becomes "once the edge's source of truth has it"         |
+| New `SiteLock` port         | `run(site, fn)`: one deploy operation per site at a time, across processes. The keyed mutex implements it for Docker              |
+| `db-postgres`               | A least-privilege app role that can switch to the data roles, and reconnecting on a closed connection ([api.md](api.md#database)) |
+| Server core                 | Client address and site host from trusted edge headers; background work also runs as a scheduled task                             |
+| CLI                         | When an upload is refused, hash the file again and report a change on disk, whatever the refusal's code                           |
 
 ## Behavior that differs on AWS
 
@@ -75,9 +80,10 @@ Postgres outside AWS would also work with `db-postgres`; it was not evaluated.
 | Deploy, delete and visibility          | Take effect on the next request | Within the [consistency window](edge.md#consistency-window)                             |
 | Removing access of a signed-in visitor | Immediate at the edge           | Pages may load until the edge session window ends (1 hour); data and files stop at once |
 | Upload errors                          | `422`, `410` from the API       | S3's own errors ([storage.md](storage.md#uploads))                                      |
-| First API call after idle              | Immediate                       | About 15 seconds while the database resumes, 30 or more after a day                     |
+| First API call after idle              | Immediate                       | Under a second more while the database wakes, longer after a week idle                  |
 | API down                               | Private sites answer `503`      | Private sites keep serving visitors who hold a session                                  |
 | `GET /healthz`                         | Checks the database             | Does not touch the database                                                             |
+| Database                               | A container you run             | Neon, outside AWS, within a monthly allowance                                           |
 
 ## Conventions
 

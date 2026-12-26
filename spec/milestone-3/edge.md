@@ -103,6 +103,6 @@ sets `x-dropsite-client-ip` for rate limits.
 A finalize, delete or visibility change is visible at the edge once the
 KeyValueStore update has propagated, normally within a few seconds. The
 documented bound of an AWS deployment is **30 seconds** (to be confirmed by
-[V6](aws-assumptions.md#to-verify-on-a-real-account)). During the window one
+[V6](aws-assumptions.md#to-verify-on-real-accounts)). During the window one
 edge location may serve the old state while another serves the new one.
 Browsers may also keep a public non-HTML file for 60 seconds, as in Docker.
