@@ -52,3 +52,29 @@ export function siteUrl(
   const port = origin.port ? `:${origin.port}` : "";
   return `${origin.protocol}//${name}.${appsDomain}${port}/`;
 }
+
+/** `<scheme>://<name>.<appsDomain>[:<port>]`: the site origin, without the trailing slash. */
+export function siteOrigin(
+  name: string,
+  apiOrigin: string,
+  appsDomain: string,
+): string {
+  return siteUrl(name, apiOrigin, appsDomain).slice(0, -1);
+}
+
+/**
+ * The single label in front of the apps domain in a `Host` value (port
+ * ignored, case folded), or null when the host is not under the apps domain.
+ * The label is not checked: it may be an invalid or reserved name.
+ */
+export function siteLabelFromHost(
+  host: string | undefined,
+  appsDomain: string,
+): string | null {
+  if (!host) return null;
+  const hostname = host.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+  const suffix = `.${appsDomain}`;
+  if (!hostname.endsWith(suffix)) return null;
+  const label = hostname.slice(0, -suffix.length);
+  return label.length > 0 && !label.includes(".") ? label : null;
+}

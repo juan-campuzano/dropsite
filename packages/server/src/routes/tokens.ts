@@ -29,7 +29,6 @@ export interface TokenDependencies {
 
 /** Characters of a user code: no vowels and no look-alikes (spec/milestone-2/tokens-and-cli-login.md). */
 export const USER_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ";
-const DEVICE_CODE_SECONDS = 600;
 const DEVICE_POLL_INTERVAL_SECONDS = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -167,6 +166,7 @@ export function tokenRoutes(api: ApiApp, deps: TokenDependencies): void {
     const raw = c.req.param("tokenId");
     const tokenId = raw === "current" ? c.get("token").id : raw;
     const revoked =
+      tokenId !== null &&
       tokenId.length <= 64 &&
       (await registry.revokeAccountToken(c.get("user").id, tokenId, {
         now: clock(),
@@ -199,7 +199,7 @@ export function tokenRoutes(api: ApiApp, deps: TokenDependencies): void {
       clientName,
       createdAt: now.toISOString(),
       expiresAt: new Date(
-        now.getTime() + DEVICE_CODE_SECONDS * 1000,
+        now.getTime() + limits.deviceCodeSeconds * 1000,
       ).toISOString(),
       intervalSeconds: DEVICE_POLL_INTERVAL_SECONDS,
     });
@@ -211,7 +211,7 @@ export function tokenRoutes(api: ApiApp, deps: TokenDependencies): void {
         userCode: shown,
         verificationUri,
         verificationUriComplete: `${verificationUri}?code=${shown}`,
-        expiresIn: DEVICE_CODE_SECONDS,
+        expiresIn: limits.deviceCodeSeconds,
         interval: DEVICE_POLL_INTERVAL_SECONDS,
       },
       200,

@@ -92,9 +92,14 @@ export function createRateLimiter(
           windowSeconds: SIGN_IN_WINDOW,
         });
     },
-    /** `POST /auth/device`: per client IP, 10 per hour (spec/milestone-2/tokens-and-cli-login.md). */
+    /** `POST /auth/device`: per client IP, per hour (spec/milestone-2/tokens-and-cli-login.md). */
     deviceStart: (ip: string) =>
-      hit(`device:ip:${ip}`, 10, 3600, "deviceAuthorizationsPerHour"),
+      hit(
+        `device:ip:${ip}`,
+        limits.deviceStartsPerHour,
+        3600,
+        "deviceStartsPerHour",
+      ),
     /**
      * Wrong user codes on the approval page: per user, 5 per minute. Throws
      * `rate_limited` on the sixth.
