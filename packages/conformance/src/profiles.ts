@@ -47,7 +47,7 @@ export const PROFILES = {
     DROPSITE_SIGNUP: "closed",
   },
   // Criteria that use up per-client-IP limits nobody can configure (device
-  // flow starts, sign-in attempts), kept in the registry across restarts.
+  // flow starts, failed sign-ins), kept in the registry across restarts.
   // conformance.sh runs this profile last.
   limits: { DROPSITE_RESERVED_NAMES: "medium" },
 } as const satisfies Record<string, Record<string, string>>;

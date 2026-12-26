@@ -13,7 +13,7 @@ import { describeProfile } from "../src/profiles.js";
 
 /**
  * Criteria that use up limits per client IP that cannot be configured: 10
- * device-flow starts per hour and 10 sign-in attempts per 15 minutes. The
+ * device-flow starts per hour and 10 failed sign-ins per 15 minutes. The
  * limits live in the registry, so they outlast server restarts; this profile
  * runs last, and the tests that exhaust a limit run last in it.
  */
@@ -127,6 +127,13 @@ describeProfile("limits", "device flow and sign-in limits", () => {
     }
     expect(limited?.error.code, statuses.join(",")).toBe("rate_limited");
     expect(statuses.slice(0, -1).every((s) => s === 200)).toBe(true);
+  });
+
+  test("M2-ACCT-004 successful sign-ins from one address do not count toward the limit", async () => {
+    for (let i = 0; i < 11; i++) {
+      const res = await signIn(new Browser(), ana.email, ana.password);
+      expect(res.first.status, `sign-in ${i + 1}`).toBe(302);
+    }
   });
 
   test("M2-ACCT-004 after 10 failed sign-ins the next attempt is refused, even with the right password", async () => {
