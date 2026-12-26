@@ -18,6 +18,7 @@ function dropsite(args: string[], env: Record<string, string> = {}) {
         PATH: process.env.PATH ?? "",
         HOME: home,
         XDG_CONFIG_HOME: path.join(home, "config"),
+        DROPSITE_CREDENTIAL_STORE: "file",
         ...env,
       },
       encoding: "utf8",

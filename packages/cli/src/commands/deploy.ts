@@ -14,6 +14,7 @@ import {
 import type { CliIo } from "../io.js";
 import type { Output } from "../output.js";
 import { findProjectFile } from "../project.js";
+import { reportVisibility, type Visibility } from "./access.js";
 import { checkSiteName, type SiteJson } from "./sites.js";
 
 /** Default server limits, checked locally to fail early (the server decides). */
@@ -43,13 +44,16 @@ const changedOnDisk = (file: string | undefined) =>
     EXIT.failure,
   );
 
-/** `dropsite deploy [folder] [--site NAME]` (spec/milestone-1/cli.md). */
+/**
+ * `dropsite deploy [folder] [--site NAME] [--visibility V | --public]`
+ * (spec/milestone-1/cli.md, spec/milestone-2/cli.md#dropsite-deploy).
+ */
 export async function deploy(
   io: CliIo,
   out: Output,
   global: GlobalOptions,
   folderArg: string | undefined,
-  options: { site?: string },
+  options: { site?: string; visibility?: Visibility },
 ): Promise<number> {
   // 1. Folder.
   const fromCwd = await findProjectFile(io.cwd);
@@ -137,7 +141,7 @@ export async function deploy(
   }
 
   // 5. Claim the name if it is not the caller's yet.
-  await ensureClaimed(client, site);
+  const claimed = await ensureClaimed(client, site, options.visibility);
 
   // 6. Hash and create the deploy.
   const files: LocalFile[] = [];
@@ -195,12 +199,14 @@ export async function deploy(
     uploaded: created.uploads.length,
     bytesUploaded: uploadBytes,
   });
+  reportVisibility(out, claimed, options.visibility);
   return EXIT.ok;
 }
 
 async function ensureClaimed(
   client: ApiClient,
   site: string,
+  visibility: Visibility | undefined,
 ): Promise<SiteJson> {
   try {
     return await client.json<SiteJson>(`/sites/${site}`);
@@ -210,7 +216,8 @@ async function ensureClaimed(
   }
   return client.json<SiteJson>("/sites", {
     method: "POST",
-    body: { name: site },
+    body:
+      visibility === undefined ? { name: site } : { name: site, visibility },
   });
 }
 

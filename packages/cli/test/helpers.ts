@@ -16,12 +16,16 @@ import {
   createMemoryDatabase,
 } from "@dropsite/server/testing";
 import type { CliIo } from "../src/io.js";
+import type { Keychain } from "../src/keychain.js";
+import { KeychainUnavailable } from "../src/keychain.js";
 import { run } from "../src/main.js";
 
 export const API_URL = "http://api.localhost:8080/v1";
 
 export interface World {
   registry: Registry;
+  /** The API's clock; tests may move it. */
+  clock: TestClock;
   storage: MemoryStorage;
   app: ReturnType<typeof createApi>;
   ana: { id: string; token: string };
@@ -34,8 +38,23 @@ export interface World {
 }
 
 /** An API (memory registry and storage) the CLI talks to through an injected fetch. */
+export interface TestClock {
+  (): Date;
+  advance(ms: number): void;
+}
+
+export function testClock(): TestClock {
+  let now = Date.parse("2027-01-10T15:00:00.000Z");
+  const clock = (() => new Date(now)) as TestClock;
+  clock.advance = (ms) => {
+    now += ms;
+  };
+  return clock;
+}
+
 export async function world(env: Record<string, string> = {}): Promise<World> {
   const registry = createMemoryRegistry();
+  const clock = testClock();
   const config = loadConfig({
     DROPSITE_UPLOAD_SECRET: "0123456789abcdef0123456789abcdef-cli",
     DROPSITE_AUTH_SECRET: "fedcba9876543210fedcba9876543210-auth",
@@ -49,6 +68,7 @@ export async function world(env: Record<string, string> = {}): Promise<World> {
     auth,
     database: createMemoryDatabase(),
     storage,
+    clock,
   });
   const users = {
     ana: { id: "usr_ana", token: generateAccessToken() },
@@ -61,19 +81,20 @@ export async function world(env: Record<string, string> = {}): Promise<World> {
       email: `${name}@example.com`,
       emailVerified: true,
       canPublish: true,
-      createdAt: new Date().toISOString(),
+      createdAt: clock().toISOString(),
     });
     await registry.createAccessToken({
       id: `tok_${name}`,
       userId: user.id,
       tokenHash: hashToken(user.token),
       label: null,
-      createdAt: new Date().toISOString(),
+      createdAt: clock().toISOString(),
     });
   }
   const home = await fs.mkdtemp(path.join(tmpdir(), "dropsite-cli-"));
   const w: World = {
     registry,
+    clock,
     storage,
     app,
     ...users,
@@ -104,6 +125,35 @@ export interface RunOptions {
   tty?: boolean;
   answers?: string[];
   cwd?: string;
+  /** The OS keychain the CLI sees; none by default. */
+  keychain?: Keychain | null;
+  stdoutTTY?: boolean;
+  /** Called for each sleep, with the captured stderr so far. */
+  onSleep?: (ms: number, stderr: string) => void | Promise<void>;
+  opened?: string[];
+}
+
+/** An in-memory keychain, as the OS keychain would behave. */
+export function memoryKeychain(): Keychain & {
+  entries: Map<string, string>;
+} {
+  const entries = new Map<string, string>();
+  return {
+    entries,
+    get: async (account) => entries.get(`dropsite/${account}`) ?? null,
+    set: async (account, token) => {
+      entries.set(`dropsite/${account}`, token);
+    },
+    delete: async (account) => entries.delete(`dropsite/${account}`),
+  };
+}
+
+/** A keychain whose every call fails, as on a machine without one. */
+export function brokenKeychain(): Keychain {
+  const fail = async (): Promise<never> => {
+    throw new KeychainUnavailable("no Secret Service");
+  };
+  return { get: fail, set: fail, delete: fail };
 }
 
 /** Runs the CLI in-process against `w`, with XDG_CONFIG_HOME inside `w.home`. */
@@ -119,6 +169,7 @@ export async function cli(
     stdout: (t) => (stdout += t),
     stderr: (t) => (stderr += t),
     stdinIsTTY: options.tty ?? false,
+    stdoutIsTTY: options.stdoutTTY ?? false,
     readStdin: async () => options.stdin ?? "",
     prompt: async (question) => {
       stderr += question;
@@ -129,7 +180,15 @@ export async function cli(
     platform: "linux",
     homedir: w.home,
     fetch: (input, init) => w.fetch(input, init),
-    sleep: async () => {},
+    sleep: async (ms) => {
+      w.clock.advance(ms);
+      await options.onSleep?.(ms, stderr);
+    },
+    keychain: options.keychain ?? null,
+    hostname: "test-host",
+    openBrowser: async (url) => {
+      options.opened?.push(url);
+    },
   };
   const code = await run(argv, io);
   return { code, stdout, stderr };

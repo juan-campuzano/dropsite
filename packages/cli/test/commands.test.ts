@@ -65,23 +65,11 @@ describe("CLI account and listing commands", () => {
     expect(await fs.readFile(configFile(w), "utf8")).toBe(before);
   });
 
-  test("login without --with-token and without a terminal is a usage error", async () => {
-    expect((await cli(w, ["login", "--api-url", API_URL])).code).toBe(2);
+  test("login without an API URL and without a terminal is a usage error", async () => {
     expect(
       (await cli(w, ["login", "--with-token"], { stdin: w.ana.token })).code,
     ).toBe(2);
-  });
-
-  test("login on a terminal prompts for the URL and the hidden token", async () => {
-    const res = await cli(w, ["login"], {
-      tty: true,
-      answers: [API_URL, w.ana.token],
-    });
-    expect(res.code).toBe(0);
-    expect(res.stderr).toContain("API URL");
-    expect(JSON.parse(await fs.readFile(configFile(w), "utf8")).token).toBe(
-      w.ana.token,
-    );
+    expect((await cli(w, ["login"])).code).toBe(2);
   });
 
   test("M1-CLI-021 login never prints the token", async () => {
@@ -149,7 +137,7 @@ describe("CLI account and listing commands", () => {
     expect(w.requests.at(-1)!.url).toBe("http://flag.example/v1/sites");
   });
 
-  test("ls prints a table sorted by name, or nothing with a note on stderr", async () => {
+  test("M2-CLI-017 ls prints a table sorted by name, or nothing with a note on stderr", async () => {
     await loggedIn(w);
     const empty = await cli(w, ["ls"]);
     expect(empty.code).toBe(0);
@@ -163,9 +151,9 @@ describe("CLI account and listing commands", () => {
       });
     const res = await cli(w, ["ls"]);
     const lines = res.stdout.trimEnd().split("\n");
-    expect(lines[0]).toMatch(/^NAME\s+URL\s+DEPLOYED$/);
+    expect(lines[0]).toMatch(/^NAME\s+VISIBILITY\s+URL\s+DEPLOYED$/);
     expect(lines[1]).toMatch(
-      /^alpha-site\s+http:\/\/alpha-site\.apps\.localhost:8080\/\s+never$/,
+      /^alpha-site\s+public\s+http:\/\/alpha-site\.apps\.localhost:8080\/\s+never$/,
     );
     expect(lines[2]).toMatch(/^zed-site/);
   });
