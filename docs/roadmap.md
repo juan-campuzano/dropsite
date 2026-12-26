@@ -13,12 +13,12 @@ reuses the contract laid down by the previous ones instead of replacing it.
 | --------- | --------------------------------------------------------------- | ---------------------------------------- |
 | 1         | Deploy a folder to a subdomain, end to end, with Docker         | [spec/milestone-1](../spec/milestone-1/) |
 | 2         | Sign-in, private sites, and `db` + `files` + `auth` in the SDK  | [spec/milestone-2](../spec/milestone-2/) |
-| 3         | AWS adapter running the same contract on a real wildcard domain | Not written yet                          |
+| 3         | AWS adapter running the same contract on a real wildcard domain | [spec/milestone-3](../spec/milestone-3/) |
 | 4         | AI proxy, realtime channels and the mobile app                  | Not written yet                          |
 
-The spec for a milestone is written and reviewed before its code starts. Specs
-for milestones 3 and 4 are intentionally left unwritten so they can absorb
-what the earlier milestones teach.
+The spec for a milestone is written and reviewed before its code starts. The spec
+for milestone 4 is intentionally left unwritten so it can absorb what the
+earlier milestones teach.
 
 ## Cross-cutting decisions
 
@@ -119,31 +119,30 @@ and 2.
 ## Milestone 3: AWS adapter on `*.apps.juan-campuzano.dev`
 
 **Goal.** The same contract runs on AWS for the maintainer's personal instance,
-at about 1 to 2 USD a month plus AI usage, as costed in the design doc.
+at about 1.50 to 5 USD a month plus AI usage
+([cost](../spec/milestone-3/deploy.md#cost)).
 
 **In scope**
 
-- `storage-s3` and the CloudFront Function edge, sharing routing logic with
-  `packages/edge`. An S3 bucket with one prefix per site, read through Origin
-  Access Control.
+- `storage-s3`, with one object prefix per site version, read by CloudFront
+  through Origin Access Control.
+- CloudFront pay-as-you-go: a CloudFront Function with KeyValueStore for
+  routing and site sessions, and Lambda@Edge for not-found answers.
 - API on Lambda (Hono) at `api.juan-campuzano.dev`.
-- Database and auth: Amplify's Postgres through the Data API (`db-postgrest`)
-  and Amplify's Better Auth, or the self-hosted fallbacks listed in the design
-  doc if the assumptions there do not hold.
-- CDK app in `deploy/aws`: bucket, distribution, ACM wildcard certificate,
-  delegated `apps` Route 53 subzone, Lambda, a budget alarm, and the heartbeat
-  that keeps the backend from pausing.
-- A short verification spike first, for the assumptions the design doc marks
-  as unconfirmed (Data API with external tokens, Better Auth features, wildcard
-  alias on the CloudFront Free plan, programmatic backend resume).
+- Aurora PostgreSQL Serverless v2 through `db-postgres`, and
+  `auth-better-auth` inside the API.
+- CDK app in `deploy/aws`: bucket, distributions, certificates, delegated
+  `apps` Route 53 subzone, Lambdas, the database and a budget alarm.
+- A verification spike on a real account first
+  ([what it checks](../spec/milestone-3/aws-assumptions.md#to-verify-on-a-real-account)).
 
 **Out of scope:** AI, realtime, the mobile app, a separate domain for other
 people's public sites.
 
-**Exit criteria:** the milestone 1 and 2 conformance suites pass against the
-AWS deployment; `deploy/aws/README.md` documents setup and teardown; a deploy
-becomes visible within the CloudFront invalidation time, documented as the AWS
-consistency window.
+**Exit criteria:** the milestone 3 criteria pass, and the milestone 1 and 2
+conformance suites pass against the AWS deployment with the differences listed
+in [spec/milestone-3/acceptance.md](../spec/milestone-3/acceptance.md);
+`deploy/aws/README.md` documents setup and teardown.
 
 ## Milestone 4: AI, realtime and the mobile app
 

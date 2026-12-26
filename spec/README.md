@@ -8,9 +8,10 @@ follow it, and a conformance suite tests each deployment against it.
 | [`openapi.yaml`](openapi.yaml) | The HTTP API. Each operation is tagged with `x-dropsite-milestone`.         |
 | [`milestone-1/`](milestone-1/) | Milestone 1: naming, deploys, edge rules, CLI, limits, acceptance.          |
 | [`milestone-2/`](milestone-2/) | Milestone 2: accounts, tokens, private sites, site sign-in, db, files, SDK. |
+| [`milestone-3/`](milestone-3/) | Milestone 3: the AWS adapter.                                               |
 
-Status: milestone 1 is implemented. The milestone 2 spec is a draft for
-review. See
+Status: milestones 1 and 2 are implemented. The milestone 3 spec is a draft
+for review. See
 [docs/roadmap.md](../docs/roadmap.md) for the milestone plan.
 
 ## Working with the spec
