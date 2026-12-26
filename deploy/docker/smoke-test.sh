@@ -1,5 +1,6 @@
 #!/bin/sh
-# End-to-end check of the Docker setup (M1-DOCKER-001 to 005). Run from the
+# End-to-end check of the Docker setup (M1-DOCKER-001 to 005, M2-DOCKER-004
+# and 006). Run from the
 # repository root after `pnpm install`, with deploy/docker/.env in place:
 #   sh deploy/docker/smoke-test.sh
 # Needs docker compose, curl and node. *.localhost names must resolve to
@@ -12,6 +13,7 @@ api="http://api.localhost:8080"
 cli="node $repo/packages/cli/dist/bin.js"
 export XDG_CONFIG_HOME="$(mktemp -d)"
 site="smoke-$(date +%s)"
+private_site="smoke-private-$(date +%s)"
 
 step() { printf '\n== %s\n' "$*"; }
 fail() { printf 'FAIL: %s\n' "$*" >&2; $compose logs --tail 50 >&2 || true; exit 1; }
@@ -45,9 +47,24 @@ folder=$(mktemp -d)
 printf '<h1>%s</h1>\n' "$site" > "$folder/index.html"
 url=$($cli deploy "$folder" --site "$site")
 [ "$url" = "http://$site.apps.localhost:8080/" ] || fail "deploy printed '$url'"
+# New sites are private (milestone 2); this one is checked as a public site.
+curl -sf -X PATCH -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+	-d '{"visibility":"public"}' "$api/v1/sites/$site" >/dev/null || fail "could not make $site public"
 body=$(curl -s "$url")
 [ "$body" = "<h1>$site</h1>" ] || fail "the site served '$body'"
 echo "served $url"
+
+step "A private site redirects visitors without a session to sign in"
+private_url=$($cli deploy "$folder" --site "$private_site")
+code=$(curl -s -o /dev/null -w '%{http_code}' "$private_url")
+[ "$code" = "302" ] || fail "the private site answered $code without a session"
+location=$(curl -s -o /dev/null -w '%{redirect_url}' "$private_url")
+[ "$location" = "${private_url}_ds/login?return=%2F" ] || fail "the private site redirected to '$location'"
+
+step "M2-DOCKER-004 the edge-check port is not published, and the API host does not serve it"
+if $compose port server 3001 >/dev/null 2>&1; then fail "the edge-check port is published"; fi
+code=$(curl -s -o /dev/null -w '%{http_code}' "$api/edge-check")
+[ "$code" = "404" ] || fail "the API host answered $code for /edge-check"
 
 step "M1-DOCKER-004 down and up with volumes kept: sites, users and tokens still work"
 $compose down
@@ -61,6 +78,9 @@ $compose stop postgres
 code=$(curl -s -o /dev/null -w '%{http_code}' "$api/healthz")
 [ "$code" = "503" ] || fail "/healthz answered $code with Postgres stopped"
 [ "$(curl -s "$url")" = "<h1>$site</h1>" ] || fail "the site is not served with Postgres stopped"
+echo "M2-DOCKER-006 a private site answers 503 with Postgres stopped"
+code=$(curl -s -o /dev/null -w '%{http_code}' "$private_url")
+[ "$code" = "503" ] || fail "the private site answered $code with Postgres stopped"
 $compose start postgres
 wait_healthy 60 || fail "/healthz did not recover after Postgres came back"
 

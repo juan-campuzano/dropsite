@@ -10,7 +10,7 @@ import {
   siteLabelFromHost,
   siteOrigin,
 } from "../names.js";
-import { html, page } from "../pages.js";
+import { html, page, platform404Response } from "../pages.js";
 import type { Auth, Registry, SiteRecord, User } from "../ports.js";
 import { randomToken, s256, type SiteAuth } from "../site-auth.js";
 import { hashToken } from "../tokens.js";
@@ -38,15 +38,20 @@ function hostOf(c: Context<AppEnv>): string {
   return new URL(c.req.url).host;
 }
 
-function platform404(): Response {
-  return htmlResponse(
-    404,
-    page(
-      "Not found",
-      html`<h1>Not found</h1>
-        <p>There is no site or page at this address.</p>`,
-    ),
-  );
+const platform404 = platform404Response;
+
+/** The methods of a platform route on a site origin, or null when the path is not one. */
+export function dsRouteMethods(path: string): string | null {
+  switch (path) {
+    case "/_ds/login":
+    case "/_ds/callback":
+    case "/_ds/session":
+    case "/_ds/sdk.js":
+      return "GET, HEAD";
+    case "/_ds/logout":
+      return "POST";
+  }
+  return /^\/_ds\/files\/[^/]+\/[^/]+$/.test(path) ? "GET, HEAD" : null;
 }
 
 export function siteCookieNames(config: Config) {
@@ -287,8 +292,17 @@ export function siteSignInRoutes(
   });
 
   app.all("/_ds/*", async (c) => {
-    // `/_ds/sdk.js` and `/_ds/files/` arrive with #44 and #45.
-    void c;
+    // A listed route with another method: 405 with its Allow header
+    // (spec/milestone-2/edge.md#platform-routes-changes-32). Anything else
+    // under /_ds/ is the platform 404.
+    const allow = dsRouteMethods(c.req.path);
+    if (allow) {
+      throw new ApiError(
+        "method_not_allowed",
+        `${c.req.method} is not allowed here. Allowed: ${allow}.`,
+        { headers: { Allow: allow } },
+      );
+    }
     return platform404();
   });
 

@@ -7,6 +7,7 @@ import {
   deploySite,
   entry,
   finalize,
+  PUBLIC,
 } from "../src/deploy.js";
 import { edgeGet } from "../src/edge.js";
 import { describeProfile } from "../src/profiles.js";
@@ -16,7 +17,7 @@ describeProfile("default", "ownership and sites", () => {
     const ana = newUser("Ana");
     const ben = newUser("Ben");
     const site = uniqueName("ana-site");
-    await claim(ana, site);
+    await claim(ana, site, PUBLIC);
     const pending = await createAndUpload(ana, site, { "index.html": "x" });
     const strip = (b: { error: object }) => ({ ...b.error, requestId: "" });
     const missing = await api("GET", `/sites/${uniqueName("nobody")}`, {
@@ -44,8 +45,8 @@ describeProfile("default", "ownership and sites", () => {
     const ana = newUser("Ana");
     const ben = newUser("Ben");
     const anas = [uniqueName("a"), uniqueName("b"), uniqueName("c")];
-    for (const n of anas) await claim(ana, n);
-    for (let i = 0; i < 2; i++) await claim(ben, uniqueName("ben"));
+    for (const n of anas) await claim(ana, n, PUBLIC);
+    for (let i = 0; i < 2; i++) await claim(ben, uniqueName("ben"), PUBLIC);
     const res = await api("GET", "/sites", { token: ana.token });
     expect(res.body.sites.map((s: { name: string }) => s.name).sort()).toEqual(
       [...anas].sort(),
@@ -73,18 +74,18 @@ describeProfile("default", "ownership and sites", () => {
     const ana = newUser("Ana");
     const ben = newUser("Ben");
     const site = uniqueName("gone");
-    await claim(ana, site);
+    await claim(ana, site, PUBLIC);
     await api("DELETE", `/sites/${site}`, { token: ana.token });
-    const res = await claim(ben, site);
+    const res = await claim(ben, site, PUBLIC);
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("site_name_unavailable");
-    expect((await claim(ana, site)).status).toBe(201);
+    expect((await claim(ana, site, PUBLIC)).status).toBe(201);
   });
 
   test("M1-OWN-007 after deleting a site, its pending deploy's upload URLs stop and nothing is served", async () => {
     const ana = newUser("Ana");
     const site = uniqueName("pend");
-    await claim(ana, site);
+    await claim(ana, site, PUBLIC);
     const created = await api("POST", `/sites/${site}/deploys`, {
       token: ana.token,
       body: { files: [entry("index.html", "never")] },
@@ -102,9 +103,9 @@ describeProfile("tight", "cooldown of 0 days", () => {
   test("M1-OWN-005 after the cooldown anyone can claim the name", async () => {
     const ana = newUser("Ana");
     const site = uniqueName("old");
-    await claim(ana, site);
+    await claim(ana, site, PUBLIC);
     await api("DELETE", `/sites/${site}`, { token: ana.token });
-    expect((await claim(newUser("Ben"), site)).status).toBe(201);
+    expect((await claim(newUser("Ben"), site, PUBLIC)).status).toBe(201);
   });
 });
 
@@ -112,11 +113,12 @@ describeProfile("many-claims", "site limit after deletion", () => {
   test("M1-OWN-006 deleting one of 20 sites makes room for a new one", async () => {
     const ana = newUser("Ana");
     const names = Array.from({ length: 20 }, () => uniqueName("s"));
-    for (const n of names) expect((await claim(ana, n)).status).toBe(201);
-    expect((await claim(ana, uniqueName("x"))).status).toBe(403);
+    for (const n of names)
+      expect((await claim(ana, n, PUBLIC)).status).toBe(201);
+    expect((await claim(ana, uniqueName("x"), PUBLIC)).status).toBe(403);
     expect(
       (await api("DELETE", `/sites/${names[3]}`, { token: ana.token })).status,
     ).toBe(204);
-    expect((await claim(ana, uniqueName("x"))).status).toBe(201);
+    expect((await claim(ana, uniqueName("x"), PUBLIC)).status).toBe(201);
   });
 });

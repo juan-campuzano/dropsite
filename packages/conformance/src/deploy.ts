@@ -32,6 +32,13 @@ export interface DeployJson {
   uploads?: UploadJson[];
 }
 
+/**
+ * Claim options for sites the milestone 1 suites serve: those suites check
+ * what the edge serves without a session, so their sites are public. New
+ * sites are private by default since milestone 2.
+ */
+export const PUBLIC = { visibility: "public" } as const;
+
 export async function claim(
   user: TestUser,
   name: string,
@@ -85,7 +92,7 @@ export async function deploySite(
   site: string,
   files: Files,
 ): Promise<DeployJson> {
-  const claimed = await claim(user, site);
+  const claimed = await claim(user, site, PUBLIC);
   expect([200, 201]).toContain(claimed.status);
   const created = await createAndUpload(user, site, files);
   const fin = await finalize(user, site, created.id);

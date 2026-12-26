@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "vitest";
 import { newUser, uniqueName, type TestUser } from "../src/admin.js";
 import { api } from "../src/api.js";
-import { claim, deploySite } from "../src/deploy.js";
+import { claim, deploySite, PUBLIC } from "../src/deploy.js";
 import { edge, edgeGet, siteHost, type EdgeResponse } from "../src/edge.js";
 import { describeProfile } from "../src/profiles.js";
 
@@ -57,7 +57,7 @@ describeProfile("default", "edge", () => {
 
   test("M1-EDGE-005 reserved, invalid, unclaimed, undeployed and deleted names get identical 404s", async () => {
     const claimed = uniqueName("claimed");
-    await claim(ana, claimed);
+    await claim(ana, claimed, PUBLIC);
     const deleted = uniqueName("deleted");
     await deploySite(ana, deleted, { "index.html": "x" });
     await api("DELETE", `/sites/${deleted}`, { token: ana.token });
@@ -95,8 +95,8 @@ describeProfile("default", "edge", () => {
     }
   });
 
-  test("M1-EDGE-008 /_ds/ and /_ds/callback are the platform 404", async () => {
-    for (const p of ["/_ds/", "/_ds/callback"]) {
+  test("M1-EDGE-008 /_ds/ and an unlisted /_ds/ path are the platform 404", async () => {
+    for (const p of ["/_ds/", "/_ds/nothing"]) {
       const res = await edgeGet(live, p);
       expect(res.status).toBe(404);
       expect(res.body.equals(platform404.body)).toBe(true);

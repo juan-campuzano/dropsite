@@ -5,11 +5,27 @@ import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { serve, type ServerType } from "@hono/node-server";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   createStorageFsAdapter,
   type StorageFs,
 } from "@dropsite/adapter-storage-fs";
+import {
+  createApi,
+  createEdgeCheckApp,
+  createSiteAuth,
+  generateAccessToken,
+  hashToken,
+  loadConfig,
+  type Config,
+  type Registry,
+} from "@dropsite/server";
+import {
+  createMemoryAuth,
+  createMemoryRegistry,
+  type MemoryAuth,
+} from "@dropsite/server/testing";
 
 /**
  * Edge criteria (spec/milestone-1/edge.md) against Caddy running the
@@ -19,6 +35,12 @@ import {
  * - CADDY_BIN names a caddy binary, and the test starts it.
  * Caddy must run with DROPSITE_RESERVED_NAMES=medium. Without either, the
  * tests are skipped; the CI edge job sets DROPSITE_REQUIRE_EDGE so they can't be.
+ *
+ * The tests run the dropsite API and its edge-check endpoint themselves
+ * (memory registry, storage-fs on the sites folder), on EDGE_API_PORT
+ * (18301) and EDGE_CHECK_PORT (18302); Caddy must point DROPSITE_SERVER and
+ * DROPSITE_EDGE_CHECK at them. Sites deployed straight through storage-fs
+ * are public unless a test says otherwise.
  */
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const DOMAIN = "apps.localhost";
@@ -40,6 +62,75 @@ let sitesDir: string;
 let caddy: ChildProcess | undefined;
 let storage: StorageFs;
 
+const API_PORT = Number(process.env.EDGE_API_PORT ?? 18301);
+const CHECK_PORT = Number(process.env.EDGE_CHECK_PORT ?? 18302);
+const AUTH_SECRET = "fedcba9876543210fedcba9876543210-edge";
+let config: Config;
+let registry: Registry;
+let auth: MemoryAuth;
+let servers: ServerType[] = [];
+const users = {
+  ana: { id: "usr_ana", token: generateAccessToken() },
+  ben: { id: "usr_ben", token: generateAccessToken() },
+};
+
+/** Starts the API and the edge-check endpoint that Caddy talks to. */
+async function startServers(): Promise<void> {
+  const api = createApi({ config, registry, auth, storage });
+  const check = createEdgeCheckApp({ config, registry, auth });
+  servers = await Promise.all(
+    [
+      [api.fetch, API_PORT],
+      [check.fetch, CHECK_PORT],
+    ].map(
+      ([fetch, port]) =>
+        new Promise<ServerType>((resolve) => {
+          const server = serve(
+            {
+              fetch: fetch as (r: Request) => Response | Promise<Response>,
+              port: port as number,
+              hostname: "0.0.0.0",
+            },
+            () => resolve(server),
+          );
+        }),
+    ),
+  );
+}
+
+async function stopServers(): Promise<void> {
+  await Promise.all(
+    servers.map(
+      (server) =>
+        new Promise<void>((resolve) => {
+          server.close(() => resolve());
+          (
+            server as unknown as { closeAllConnections?: () => void }
+          ).closeAllConnections?.();
+        }),
+    ),
+  );
+  servers = [];
+}
+
+/** A call to the API through the test's own server (not through Caddy). */
+async function apiCall(
+  method: string,
+  apiPath: string,
+  token: string,
+  body?: unknown,
+): Promise<Response> {
+  return fetch(`http://127.0.0.1:${API_PORT}/v1${apiPath}`, {
+    method,
+    headers: {
+      Host: "api.localhost:8080",
+      Authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
 interface EdgeResponse {
   status: number;
   headers: Record<string, string | string[] | undefined>;
@@ -51,6 +142,7 @@ function edge(
   host: string,
   rawPath: string,
   headers: Record<string, string> = {},
+  body?: string,
 ): Promise<EdgeResponse> {
   return new Promise((resolve, reject) => {
     const req = httpRequest(
@@ -74,7 +166,7 @@ function edge(
       },
     );
     req.on("error", reject);
-    req.end();
+    req.end(body);
   });
 }
 const host = (name: string) => `${name}.${DOMAIN}:${PORT}`;
@@ -86,11 +178,16 @@ const sha = (content: string | Buffer) =>
   createHash("sha256").update(content).digest("hex");
 let deployCounter = 0;
 
-/** Deploys `files` (path → content) to `site` through storage-fs. */
+/**
+ * Deploys `files` (path → content) to `site` through storage-fs. The site is
+ * public (it gets the `public` marker) unless `visibility` says otherwise.
+ */
 async function deploy(
   site: string,
   files: Record<string, string | Buffer>,
+  visibility: "public" | "private" = "public",
 ): Promise<void> {
+  await storage.setVisibility(site, visibility);
   const deployId = `dep_edge_${++deployCounter}`;
   const live = new Set((await storage.listLiveFiles(site)).map((f) => f.hash));
   const manifest = Object.entries(files).map(([p, content]) => ({
@@ -152,7 +249,8 @@ describe.skipIf(!enabled)("edge (Caddy)", () => {
             DROPSITE_SITES_DIR: sitesDir,
             DROPSITE_APPS_DOMAIN: DOMAIN,
             DROPSITE_API_ORIGIN: "http://api.localhost:8080",
-            DROPSITE_SERVER: "127.0.0.1:9", // nothing listens: the API is "stopped"
+            DROPSITE_SERVER: `127.0.0.1:${API_PORT}`,
+            DROPSITE_EDGE_CHECK: `127.0.0.1:${CHECK_PORT}`,
             DROPSITE_RESERVED_NAMES: "medium",
           },
           stdio: "ignore",
@@ -165,6 +263,35 @@ describe.skipIf(!enabled)("edge (Caddy)", () => {
       apiBaseUrl: "http://api.localhost:8080/v1",
       gcDelayMs: 0,
     });
+    config = loadConfig({
+      DROPSITE_UPLOAD_SECRET: "0123456789abcdef0123456789abcdef-edge",
+      DROPSITE_AUTH_SECRET: AUTH_SECRET,
+      DROPSITE_API_ORIGIN: "http://api.localhost:8080",
+      DROPSITE_APPS_DOMAIN: DOMAIN,
+      DROPSITE_RESERVED_NAMES: "medium",
+      DROPSITE_EDGE_SESSION_SECONDS: "5",
+    });
+    registry = createMemoryRegistry();
+    auth = createMemoryAuth(config);
+    for (const [name, user] of Object.entries(users)) {
+      await auth.createUser({
+        id: user.id,
+        name: name === "ana" ? "Ana" : "Ben",
+        email: `${name}@example.com`,
+        password: `${name}-password-123`,
+        emailVerified: true,
+        canPublish: true,
+        createdAt: new Date().toISOString(),
+      });
+      await registry.createAccessToken({
+        id: `tok_${name}`,
+        userId: user.id,
+        tokenHash: hashToken(user.token),
+        label: null,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    await startServers();
     await waitForEdge();
 
     await deploy("live-site", {
@@ -188,13 +315,14 @@ describe.skipIf(!enabled)("edge (Caddy)", () => {
     await deploy("medium", { "index.html": "reserved by the operator" });
     await deploy("gone-site", { "index.html": "deleted" });
     await storage.removeSite("gone-site");
-    await fs.mkdir(path.join(sitesDir, "claimed-site"), { recursive: true });
+    await storage.setVisibility("claimed-site", "public");
 
     platform404 = await get("never-claimed", "/");
   });
 
   afterAll(async () => {
     caddy?.kill();
+    await stopServers();
     if (!process.env.EDGE_URL)
       await fs.rm(sitesDir, { recursive: true, force: true });
   });
@@ -277,8 +405,8 @@ describe.skipIf(!enabled)("edge (Caddy)", () => {
     }
   });
 
-  test("M1-EDGE-008 /_ds/ is reserved: the platform 404 even on a live site", async () => {
-    for (const p of ["/_ds/", "/_ds/callback"]) {
+  test("M1-EDGE-008 /_ds/ is reserved: the platform 404 even on a live site (answered by the server in milestone 2)", async () => {
+    for (const p of ["/_ds/", "/_ds/nothing"]) {
       const res = await get("live-site", p);
       expect(res.status).toBe(404);
       expect(res.body.equals(platform404.body)).toBe(true);
@@ -398,9 +526,14 @@ describe.skipIf(!enabled)("edge (Caddy)", () => {
   });
 
   test("M1-EDGE-016 sites are served while the API is unreachable", async () => {
-    const api = await edge("GET", "api.localhost:8080", "/healthz");
-    expect(api.status).toBeGreaterThanOrEqual(500);
-    expect((await get("live-site", "/")).status).toBe(200);
+    await stopServers();
+    try {
+      const api = await edge("GET", "api.localhost:8080", "/healthz");
+      expect(api.status).toBeGreaterThanOrEqual(500);
+      expect((await get("live-site", "/")).status).toBe(200);
+    } finally {
+      await startServers();
+    }
   });
 
   test("M1-EDGE-017 a folder without index.html is not found, with no listing", async () => {
@@ -434,5 +567,323 @@ describe.skipIf(!enabled)("edge (Caddy)", () => {
     const res = await get("soon-gone", "/");
     expect(res.status).toBe(404);
     expect(res.body.equals(platform404.body)).toBe(true);
+  });
+  // ---- Milestone 2: visibility at the edge (spec/milestone-2/edge.md) ----
+
+  const API_HOST = "api.localhost:8080";
+  const siteIdOf = async (name: string) => (await registry.getSite(name))!.id;
+
+  /** Claims `name` as Ana through the API, then deploys `files` to it. */
+  async function claimAndDeploy(
+    name: string,
+    visibility: "private" | "signed-in" | "public",
+    files: Record<string, string> = {},
+  ): Promise<void> {
+    const res = await apiCall("POST", "/sites", users.ana.token, {
+      name,
+      visibility,
+    });
+    expect(res.status, await res.clone().text()).toBe(201);
+    if (Object.keys(files).length > 0)
+      await deploy(name, files, visibility === "public" ? "public" : "private");
+  }
+
+  async function sessionCookie(
+    site: string,
+    user: keyof typeof users,
+    iatOffset = 0,
+  ): Promise<string> {
+    const value = createSiteAuth(config).signSession({
+      site,
+      sid: await siteIdOf(site),
+      sub: users[user].id,
+      iat: Math.floor(Date.now() / 1000) + iatOffset,
+    });
+    return `ds_site=${value}`;
+  }
+
+  async function inviteBen(site: string): Promise<void> {
+    await apiCall("POST", `/sites/${site}/invites`, users.ana.token, {
+      email: "ben@example.com",
+    });
+    await registry.grantConsent(users.ben.id, await siteIdOf(site), {
+      now: new Date(),
+    });
+  }
+
+  const privateFiles = {
+    "index.html": "<h1>private</h1>",
+    "a.css": "body{color:red}",
+    "notes.html": "<h1>notes</h1>",
+    "docs/index.html": "<h1>docs</h1>",
+  };
+
+  test("M2-EDGE-001 a private site without a session redirects every GET and HEAD to /_ds/login", async () => {
+    await claimAndDeploy("edge-private", "private", privateFiles);
+    for (const [rawPath, encoded] of [
+      ["/", "%2F"],
+      ["/a.css", "%2Fa.css"],
+      ["/missing.txt", "%2Fmissing.txt"],
+      ["/docs?x=1", "%2Fdocs%3Fx%3D1"],
+    ]) {
+      for (const method of ["GET", "HEAD"]) {
+        const res = await edge(method, host("edge-private"), rawPath);
+        expect(res.status, `${method} ${rawPath}`).toBe(302);
+        expect(res.headers.location).toBe(`/_ds/login?return=${encoded}`);
+        expect(res.headers["cache-control"]).toBe("no-store");
+        expect(text(res)).not.toContain("private</h1>");
+      }
+    }
+  });
+
+  test("M2-EDGE-002 a signed-in site without a session redirects / to /_ds/login?return=%2F", async () => {
+    await claimAndDeploy("edge-members", "signed-in", { "index.html": "m" });
+    const res = await get("edge-members", "/");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/_ds/login?return=%2F");
+  });
+
+  test("M2-EDGE-003 POST to a private site answers 405 with Allow: GET, HEAD", async () => {
+    await claimAndDeploy("edge-post", "private", { "index.html": "x" });
+    const res = await edge("POST", host("edge-post"), "/");
+    expect(res.status).toBe(405);
+    expect(res.headers.allow).toBe("GET, HEAD");
+  });
+
+  test("M2-EDGE-004 a member's session is served with private cache headers and no Set-Cookie", async () => {
+    await claimAndDeploy("edge-member", "private", privateFiles);
+    await inviteBen("edge-member");
+    const cookie = await sessionCookie("edge-member", "ben");
+    const page = await get("edge-member", "/", { cookie });
+    expect(page.status).toBe(200);
+    expect(text(page)).toBe("<h1>private</h1>");
+    expect(page.headers["cache-control"]).toBe("private, no-cache");
+    expect(page.headers["set-cookie"]).toBeUndefined();
+    const css = await get("edge-member", "/a.css", { cookie });
+    expect(css.status).toBe(200);
+    expect(css.headers["cache-control"]).toBe("private, max-age=60");
+    expect(css.headers["set-cookie"]).toBeUndefined();
+    const folder = await get("edge-member", "/docs/", { cookie });
+    expect(folder.headers["cache-control"]).toBe("private, no-cache");
+  });
+
+  test("M2-EDGE-005 a session for site A does not open private site B", async () => {
+    await claimAndDeploy("edge-site-a", "private", { "index.html": "a" });
+    await claimAndDeploy("edge-site-b", "private", { "index.html": "b" });
+    await inviteBen("edge-site-a");
+    await inviteBen("edge-site-b");
+    const cookieA = await sessionCookie("edge-site-a", "ben");
+    expect((await get("edge-site-a", "/", { cookie: cookieA })).status).toBe(
+      200,
+    );
+    const res = await get("edge-site-b", "/", { cookie: cookieA });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/_ds/login?return=%2F");
+  });
+
+  test("M2-EDGE-006 a private site with no live deploy is the platform 404 for its owner", async () => {
+    await claimAndDeploy("edge-empty", "private");
+    const res = await get("edge-empty", "/", {
+      cookie: await sessionCookie("edge-empty", "ana"),
+    });
+    expect(res.status).toBe(404);
+    expect(res.body.equals(platform404.body)).toBe(true);
+  });
+
+  test("M2-EDGE-007 with the server stopped a private site answers 503 and a public one is still served", async () => {
+    await claimAndDeploy("edge-down", "private", { "index.html": "secret" });
+    const cookie = await sessionCookie("edge-down", "ana");
+    await stopServers();
+    try {
+      for (const headers of [{ cookie }, {}] as Record<string, string>[]) {
+        const res = await get("edge-down", "/", headers);
+        expect(res.status).toBe(503);
+        expect(res.headers["cache-control"]).toBe("no-store");
+        expect(res.headers["x-content-type-options"]).toBe("nosniff");
+        expect(text(res)).not.toContain("secret");
+      }
+      expect((await get("live-site", "/")).status).toBe(200);
+    } finally {
+      await startServers();
+    }
+  });
+
+  test("M2-EDGE-009 platform routes answer 405 with their Allow header", async () => {
+    await claimAndDeploy("edge-routes", "private", { "index.html": "x" });
+    const session = await edge("POST", host("edge-routes"), "/_ds/session");
+    expect(session.status).toBe(405);
+    expect(session.headers.allow).toBe("GET, HEAD");
+    const logout = await get("edge-routes", "/_ds/logout");
+    expect(logout.status).toBe(405);
+    expect(logout.headers.allow).toBe("POST");
+  });
+
+  test("M2-EDGE-010 /_ds/login on an unclaimed or reserved name is the platform 404", async () => {
+    for (const name of ["never-claimed", "admin"]) {
+      const res = await get(name, "/_ds/login");
+      expect(res.status, name).toBe(404);
+      expect(res.body.equals(platform404.body), name).toBe(true);
+    }
+  });
+
+  test("M2-EDGE-011 a session cookie with a forged signature is redirected to sign in", async () => {
+    await claimAndDeploy("edge-forged", "private", { "index.html": "x" });
+    const cookie = await sessionCookie("edge-forged", "ana");
+    const forged = cookie.slice(0, -2) + (cookie.endsWith("AA") ? "BB" : "AA");
+    const res = await get("edge-forged", "/", { cookie: forged });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/_ds/login?return=%2F");
+  });
+
+  test("M2-SESSION-005 a session older than the edge window is redirected; a fresh one is served", async () => {
+    await claimAndDeploy("edge-window", "private", { "index.html": "w" });
+    await inviteBen("edge-window");
+    expect(
+      (
+        await get("edge-window", "/", {
+          cookie: await sessionCookie("edge-window", "ben"),
+        })
+      ).status,
+    ).toBe(200);
+    const old = await get("edge-window", "/", {
+      cookie: await sessionCookie("edge-window", "ben", -6),
+    });
+    expect(old.status).toBe(302);
+    // The Docker edge also runs the access check: an invite removed in the
+    // registry closes the site at once.
+    await registry.removeInvite(
+      await siteIdOf("edge-window"),
+      "ben@example.com",
+    );
+    const revoked = await get("edge-window", "/", {
+      cookie: await sessionCookie("edge-window", "ben"),
+    });
+    expect(revoked.status).toBe(302);
+  });
+
+  test("M2-VIS-006 a public site made private redirects the next visitor to sign in", async () => {
+    await claimAndDeploy("edge-closing", "public", { "index.html": "open" });
+    expect(text(await get("edge-closing", "/"))).toBe("open");
+    const res = await apiCall("PATCH", "/sites/edge-closing", users.ana.token, {
+      visibility: "private",
+    });
+    expect(res.status).toBe(200);
+    const after = await get("edge-closing", "/");
+    expect(after.status).toBe(302);
+    expect(after.headers.location).toBe("/_ds/login?return=%2F");
+  });
+
+  test("M2-VIS-007 a private site made public is served without a session", async () => {
+    await claimAndDeploy("edge-opening", "private", {
+      "index.html": "now open",
+    });
+    expect((await get("edge-opening", "/")).status).toBe(302);
+    const res = await apiCall("PATCH", "/sites/edge-opening", users.ana.token, {
+      visibility: "public",
+    });
+    expect(res.status).toBe(200);
+    const after = await get("edge-opening", "/");
+    expect(after.status).toBe(200);
+    expect(text(after)).toBe("now open");
+    expect(after.headers["cache-control"]).toBe("no-cache");
+  });
+
+  test("M2-SIGNIN-002 through the edge: an invited user signs in, consents and is served the page", async () => {
+    await claimAndDeploy("edge-flow", "private", privateFiles);
+    await apiCall("POST", "/sites/edge-flow/invites", users.ana.token, {
+      email: "ben@example.com",
+    });
+    const jar = new Map<string, Map<string, string>>();
+    const send = async (
+      method: string,
+      h: string,
+      rawPath: string,
+      extra: Record<string, string> = {},
+      body?: string,
+    ) => {
+      const cookies = jar.get(h) ?? new Map<string, string>();
+      jar.set(h, cookies);
+      const headers: Record<string, string> = { ...extra };
+      if (cookies.size > 0)
+        headers.cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+      const res = await edge(method, h, rawPath, headers, body);
+      const set = res.headers["set-cookie"] ?? [];
+      for (const c of Array.isArray(set) ? set : [set]) {
+        const [pair] = c.split(";");
+        const i = pair!.indexOf("=");
+        const name = pair!.slice(0, i);
+        const value = pair!.slice(i + 1);
+        if (/max-age=0/i.test(c) || value === "") cookies.delete(name);
+        else cookies.set(name, value);
+      }
+      return res;
+    };
+    const siteHost = host("edge-flow");
+    const form = (fields: Record<string, string>) =>
+      new URLSearchParams(fields).toString();
+
+    const signIn = await send(
+      "POST",
+      API_HOST,
+      "/login",
+      {
+        origin: "http://api.localhost:8080",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      form({
+        email: "ben@example.com",
+        password: "ben-password-123",
+        next: "/",
+      }),
+    );
+    expect(signIn.status).toBe(302);
+
+    const page = await send("GET", siteHost, "/notes.html");
+    expect(page.status).toBe(302);
+    const login = await send("GET", siteHost, page.headers.location as string);
+    expect(login.status).toBe(302);
+    const authorizeUrl = new URL(login.headers.location as string);
+    const consent = await send(
+      "GET",
+      API_HOST,
+      authorizeUrl.pathname + authorizeUrl.search,
+    );
+    expect(consent.status).toBe(200);
+    expect(text(consent)).toContain("wants to know your name");
+    const allow = await send(
+      "POST",
+      API_HOST,
+      "/authorize",
+      {
+        origin: "http://api.localhost:8080",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      form({
+        ...Object.fromEntries(authorizeUrl.searchParams),
+        decision: "allow",
+      }),
+    );
+    expect(allow.status).toBe(302);
+    const callback = new URL(allow.headers.location as string);
+    expect(callback.host).toBe(siteHost);
+    const landed = await send(
+      "GET",
+      siteHost,
+      callback.pathname + callback.search,
+    );
+    expect(landed.status).toBe(302);
+    expect(landed.headers.location).toBe("/notes.html");
+    const cookie = (
+      Array.isArray(landed.headers["set-cookie"])
+        ? landed.headers["set-cookie"]
+        : [landed.headers["set-cookie"]]
+    ).find((c) => c?.startsWith("ds_site="))!;
+    expect(cookie).toMatch(/HttpOnly/);
+    expect(cookie).toMatch(/SameSite=Lax/);
+    expect(cookie).toMatch(/Path=\/(;|$)/);
+    expect(cookie).not.toMatch(/Domain=/i);
+    const served = await send("GET", siteHost, "/notes.html");
+    expect(served.status).toBe(200);
+    expect(text(served)).toBe("<h1>notes</h1>");
   });
 });

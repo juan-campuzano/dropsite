@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import {
   createApi,
+  createEdgeCheckApp,
   ConfigError,
   createJsonLogger,
   loadConfig,
@@ -118,9 +119,19 @@ async function main(argv: string[]): Promise<number> {
       apiBaseUrl: config.apiBaseUrl,
     });
   });
+  // The edge-check endpoint, on its own port that only the edge can reach
+  // (spec/milestone-2/docker.md). The public API never serves it.
+  const edgeCheck = createEdgeCheckApp({ config, registry, auth, logger });
+  const internal = serve(
+    { fetch: edgeCheck.fetch, port: config.internalPort },
+    (info) => logger.info("listening_internal", { port: info.port }),
+  );
 
   await new Promise<void>((resolve) => {
-    const shutdown = () => server.close(() => resolve());
+    const shutdown = () => {
+      internal.close();
+      server.close(() => resolve());
+    };
     process.once("SIGTERM", shutdown);
     process.once("SIGINT", shutdown);
   });

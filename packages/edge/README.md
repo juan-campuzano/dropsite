@@ -1,7 +1,8 @@
 # packages/edge
 
 How a request to `<name>.<apps-domain>` is answered
-([spec/milestone-1/edge.md](../../spec/milestone-1/edge.md)).
+([spec/milestone-1/edge.md](../../spec/milestone-1/edge.md),
+[spec/milestone-2/edge.md](../../spec/milestone-2/edge.md)).
 
 In the Docker setup the edge is Caddy, configured by
 [`deploy/docker/Caddyfile`](../../deploy/docker/Caddyfile) and
@@ -12,14 +13,19 @@ share in milestone 3.
 
 ## Tests
 
-`test/caddy.test.ts` checks the edge criteria (`M1-EDGE-001` to `017`) over
-HTTP against Caddy, with sites deployed through storage-fs:
+`test/caddy.test.ts` checks the edge criteria (`M1-EDGE-*`, `M2-EDGE-*` and
+the visibility and sign-in criteria that need the edge) over HTTP against
+Caddy, with sites deployed through storage-fs. The test runs the dropsite API
+and its edge-check endpoint itself on ports 18301 and 18302
+(`EDGE_API_PORT`, `EDGE_CHECK_PORT`), so Caddy must point `DROPSITE_SERVER`
+and `DROPSITE_EDGE_CHECK` at them:
 
 ```sh
 # Starts Caddy itself:
 CADDY_BIN="$(command -v caddy)" pnpm --filter @dropsite/edge test
 
-# Or against a running Caddy and the folder it serves:
+# Or against a running Caddy (with DROPSITE_SERVER=127.0.0.1:18301 and
+# DROPSITE_EDGE_CHECK=127.0.0.1:18302) and the folder it serves:
 EDGE_URL=http://127.0.0.1:18080 EDGE_SITES_DIR=/path/to/sites pnpm --filter @dropsite/edge test
 ```
 

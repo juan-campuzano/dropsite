@@ -11,7 +11,7 @@ import { beforeAll, expect, test } from "vitest";
 import { newUser, uniqueName, type TestUser } from "../src/admin.js";
 import { api } from "../src/api.js";
 import { config, siteUrl } from "../src/config.js";
-import { claim } from "../src/deploy.js";
+import { claim, PUBLIC } from "../src/deploy.js";
 import { dropsite, freshHome, loginArgs } from "../src/cli.js";
 import { edgeGet } from "../src/edge.js";
 import { describeProfile } from "../src/profiles.js";
@@ -89,6 +89,8 @@ describeProfile("default", "CLI (built binary)", () => {
 
   test("M1-CLI-005 and M1-CLI-006 deploy prints the URL; a redeploy uploads nothing", async () => {
     const site = uniqueName("cli");
+    // Served below without a session: claim it public first (milestone 2).
+    await claim(ana, site, PUBLIC);
     const dir = folder(home, site, {
       "index.html": "<h1>cli</h1>",
       "css/site.css": "body{}",
@@ -105,6 +107,8 @@ describeProfile("default", "CLI (built binary)", () => {
 
   test("M1-CLI-007 skipped files never reach the site; symbolic links are skipped with a warning", async () => {
     const site = uniqueName("skip");
+    // Served below without a session: claim it public first (milestone 2).
+    await claim(ana, site, PUBLIC);
     const dir = folder(home, site, {
       "index.html": "home",
       ".git/config": "x",
@@ -130,6 +134,8 @@ describeProfile("default", "CLI (built binary)", () => {
 
   test("M1-CLI-008 dropsite.json picks the site and dir", async () => {
     const site = uniqueName("conf");
+    // Served below without a session: claim it public first (milestone 2).
+    await claim(ana, site, PUBLIC);
     const dir = folder(home, `${site}-proj`, {
       "dropsite.json": JSON.stringify({ site, dir: "dist" }),
       "dist/index.html": "built",
@@ -242,6 +248,8 @@ describeProfile("default", "CLI (built binary)", () => {
 
   test("M1-CLI-019 a file changed after hashing fails with a message and the site is unchanged", async () => {
     const site = uniqueName("chg");
+    // Served below without a session: claim it public first (milestone 2).
+    await claim(ana, site, PUBLIC);
     const dir = folder(home, site, { "index.html": "one" });
     expect(dropsite(home, ["deploy", dir, "--site", site]).code).toBe(0);
     writeFileSync(path.join(dir, "index.html"), "two");

@@ -18,3 +18,5 @@ export * from "./manifest.js";
 export * from "./mutex.js";
 export * from "./access.js";
 export * from "./site-auth.js";
+export { createEdgeCheckApp } from "./edge-check.js";
+export type { EdgeCheckDependencies } from "./edge-check.js";
