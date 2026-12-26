@@ -149,9 +149,16 @@ describe.runIf(enabled && config.profile === "default")(
       await page.goto(`${siteUrl(publicSite)}page.html?x=1`);
       expect(await user(page)).toBeNull();
       // Started after evaluate returns: signIn() navigates away at once.
+      // The page starts on the URL it comes back to, so wait until it has
+      // left before waiting for the return.
+      const start = page.url();
+      const left = page.waitForURL((url) => url.href !== start, {
+        timeout: 15_000,
+      });
       await page.evaluate(() => {
         setTimeout(() => void window.dropsite.auth.signIn(), 0);
       });
+      await left;
       await completeSignIn(page, `${siteUrl(publicSite)}page.html?x=1`);
       expect(await user(page)).toMatchObject({ id: ben.id });
       await ctx.close();
