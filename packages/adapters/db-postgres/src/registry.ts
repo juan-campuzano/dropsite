@@ -10,12 +10,10 @@ import {
   type DeviceCodeRecord,
   type DeviceCodeState,
   type Invite,
-  type CreateUserResult,
   type DeployRecord,
   type Registry,
   type SiteFile,
   type SiteRecord,
-  type User,
 } from "@dropsite/server";
 import { MIGRATIONS } from "./migrations.js";
 
@@ -48,11 +46,6 @@ const LAST_USED_RESOLUTION_MS = 60_000;
 const iso = (value: Date | null): string | null =>
   value === null ? null : value.toISOString();
 
-interface UserRow {
-  id: string;
-  email: string;
-  name: string;
-}
 interface SiteRow {
   id: string;
   name: string;
@@ -84,12 +77,6 @@ interface TokenRow {
   kind: "pat" | "cli";
   expires_at: Date | null;
 }
-
-const toUser = (row: UserRow): User => ({
-  id: row.id,
-  name: row.name,
-  email: row.email,
-});
 
 const toSite = (row: SiteRow): SiteRecord => ({
   id: row.id,
@@ -202,41 +189,6 @@ export function createPostgresRegistry(
       await pool.query("SELECT 1");
     },
 
-    async createUser(user): Promise<CreateUserResult> {
-      const { rows } = await pool.query<UserRow>(
-        `INSERT INTO users (id, email, name, created_at) VALUES ($1, $2, $3, $4)
-         ON CONFLICT ((lower(email))) DO NOTHING
-         RETURNING id, email, name`,
-        [user.id, user.email, user.name, user.createdAt],
-      );
-      return rows[0]
-        ? { kind: "created", user: toUser(rows[0]) }
-        : { kind: "email_taken" };
-    },
-
-    async findUserByEmail(email) {
-      const { rows } = await pool.query<UserRow>(
-        "SELECT id, email, name FROM users WHERE lower(email) = lower($1)",
-        [email],
-      );
-      return rows[0] ? toUser(rows[0]) : null;
-    },
-
-    async getUser(id) {
-      const { rows } = await pool.query<UserRow>(
-        "SELECT id, email, name FROM users WHERE id = $1",
-        [id],
-      );
-      return rows[0] ? toUser(rows[0]) : null;
-    },
-
-    async listUsers() {
-      const { rows } = await pool.query<UserRow>(
-        "SELECT id, email, name FROM users ORDER BY created_at, id",
-      );
-      return rows.map(toUser);
-    },
-
     async createAccessToken(token) {
       await pool.query(
         "INSERT INTO access_tokens (id, user_id, token_hash, label, created_at) VALUES ($1, $2, $3, $4, $5)",
@@ -249,7 +201,7 @@ export function createPostgresRegistry(
         "SELECT * FROM access_tokens WHERE user_id = $1 ORDER BY created_at, id",
         [userId],
       );
-      return rows.map(toToken);
+      return rows.map(toAccountToken);
     },
 
     async revokeAccessToken(id, { now }) {
@@ -258,30 +210,6 @@ export function createPostgresRegistry(
         [id, now],
       );
       return (rowCount ?? 0) > 0;
-    },
-
-    async findUserByTokenHash(tokenHash, { now }) {
-      const { rows } = await pool.query<
-        UserRow & { token_id: string; last_used_at: Date | null }
-      >(
-        `SELECT u.id, u.email, u.name, t.id AS token_id, t.last_used_at
-           FROM access_tokens t JOIN users u ON u.id = t.user_id
-          WHERE t.token_hash = $1 AND t.revoked_at IS NULL
-            AND (t.expires_at IS NULL OR t.expires_at > $2)`,
-        [tokenHash, now],
-      );
-      const row = rows[0];
-      if (!row) return null;
-      if (
-        row.last_used_at === null ||
-        now.getTime() - row.last_used_at.getTime() >= LAST_USED_RESOLUTION_MS
-      ) {
-        await pool.query(
-          "UPDATE access_tokens SET last_used_at = $2 WHERE id = $1",
-          [row.token_id, now],
-        );
-      }
-      return toUser(row);
     },
 
     async getSite(name) {
@@ -839,6 +767,17 @@ export function createPostgresRegistry(
         );
       }
       return rows[0]!.count;
+    },
+
+    async peekRateLimit(key, { now, windowSeconds }) {
+      const nowSeconds = Math.floor(now.getTime() / 1000);
+      const windowStart =
+        Math.floor(nowSeconds / windowSeconds) * windowSeconds;
+      const { rows } = await pool.query<{ count: number }>(
+        "SELECT count FROM rate_limits WHERE key = $1 AND window_seconds = $2 AND window_start = $3",
+        [key, windowSeconds, windowStart],
+      );
+      return rows[0]?.count ?? 0;
     },
   };
 }

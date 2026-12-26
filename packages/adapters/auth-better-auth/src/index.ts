@@ -1,6 +1,4 @@
-import type { Auth } from "@dropsite/server";
-
-/** Auth adapter for Better Auth (managed or self-hosted). Not implemented yet. */
-export function createAuthBetterAuthAdapter(_options: Record<string, unknown> = {}): Auth {
-  throw new Error("@dropsite/adapter-auth-better-auth: not implemented yet");
-}
+export { createBetterAuthAdapter } from "./adapter.js";
+export type { BetterAuthAdapter, BetterAuthAdapterOptions } from "./adapter.js";
+export { createSmtpMailer } from "./mailer.js";
+export type { Mailer, MailMessage } from "./mailer.js";

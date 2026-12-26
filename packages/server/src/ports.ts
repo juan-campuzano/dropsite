@@ -123,8 +123,10 @@ export type CreateUserResult =
   { kind: "created"; user: User } | { kind: "email_taken" };
 
 /**
- * Control-plane records: users, access tokens, sites, deploys and rate-limit
- * counters (milestone 1). Implemented by db-postgres for the Docker setup and
+ * Control-plane records: access tokens, sites, deploys and rate-limit
+ * counters (milestone 1), plus the milestone 2 records of
+ * `RegistryMilestone2`. Users live in the `Auth` adapter; the registry refers
+ * to them by id. Implemented by db-postgres for the Docker setup and
  * by the in-memory registry in `@dropsite/server/testing` for unit tests.
  * Every method that changes state is atomic.
  *
@@ -136,28 +138,13 @@ export interface Registry extends RegistryMilestone2 {
   /** Resolves when the registry is reachable; used by `GET /healthz`. */
   ping(): Promise<void>;
 
-  /** Creates a user. Emails are compared case-insensitively. */
-  createUser(user: User & { createdAt: string }): Promise<CreateUserResult>;
-  findUserByEmail(email: string): Promise<User | null>;
-  /** Milestone 2 bridge until users move to `Auth`. */
-  getUser(id: string): Promise<User | null>;
-  listUsers(): Promise<User[]>;
-
   createAccessToken(
     token: Omit<AccessTokenRecord, "lastUsedAt" | "revokedAt">,
   ): Promise<void>;
-  listAccessTokens(userId: string): Promise<AccessTokenRecord[]>;
+  /** Every token of the user, revoked ones included, with their kind. */
+  listAccessTokens(userId: string): Promise<AccountTokenRecord[]>;
   /** Returns false when no token has that id. Revoking twice keeps the first date. */
   revokeAccessToken(id: string, opts: { now: Date }): Promise<boolean>;
-  /**
-   * The user of an unrevoked token, or null. Records the use in `lastUsedAt`
-   * (implementations MAY skip the write when the last use is recent).
-   */
-  findUserByTokenHash(
-    tokenHash: string,
-    opts: { now: Date },
-  ): Promise<User | null>;
-
   getSite(name: SiteName): Promise<SiteRecord | null>;
   /** Sites owned by `ownerId`, sorted by name. */
   listSitesByOwner(ownerId: string): Promise<SiteRecord[]>;
@@ -216,13 +203,10 @@ export interface Registry extends RegistryMilestone2 {
 // ---------------------------------------------------------------------------
 // Milestone 2 (spec/milestone-2/).
 //
-// `Registry` extends `RegistryMilestone2`, and `SiteRecord` carries the site
-// incarnation id. Still to come in the implementation issues:
+// `Registry` extends `RegistryMilestone2`, `SiteRecord` carries the site
+// incarnation id, and users live in `Auth`. Still to come in the
+// implementation issues:
 //
-// - `Registry` loses `createUser`, `findUserByEmail`, `getUser`, `listUsers`,
-//   `createAccessToken`, `listAccessTokens`, `revokeAccessToken` and
-//   `findUserByTokenHash` (users move to `Auth`, tokens to the account token
-//   methods below).
 // - `SiteStorage` gains every member of `SiteStorageMilestone2`, and
 //   `acceptUpload` takes an `UploadTarget` instead of a deploy-only check:
 //   `acceptUpload?(uploadToken, body, isPending: (target: UploadTarget) => Promise<boolean>)`.
@@ -371,6 +355,16 @@ export interface RegistryMilestone2 {
     deviceCodeHash: string,
     opts: { now: Date },
   ): Promise<DeviceCodeState>;
+
+  /**
+   * The count `hitRateLimit` has recorded for `key` in the current window,
+   * without adding a hit. Used where only some outcomes count, such as
+   * failed sign-ins.
+   */
+  peekRateLimit(
+    key: string,
+    opts: { now: Date; windowSeconds: number },
+  ): Promise<number>;
 }
 
 /** Where an upload token points: a deploy blob or a user file. */
@@ -549,12 +543,13 @@ export interface Database {
 export interface User {
   id: string;
   name: string;
+  /** Stored lowercased. */
   email: string;
   image?: string | null;
-  /** Milestone 2. */
-  emailVerified?: boolean;
-  /** Milestone 2: whether the user may claim sites (before DROPSITE_PUBLISHERS=all). */
-  canPublish?: boolean;
+  /** Milestone 2: the instance knows the person controls the email. */
+  emailVerified: boolean;
+  /** Milestone 2: stored right to claim sites (DROPSITE_PUBLISHERS=all overrides it). */
+  canPublish: boolean;
 }
 
 export interface SignInMethods {

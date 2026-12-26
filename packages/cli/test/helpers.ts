@@ -9,6 +9,7 @@ import {
   type Registry,
 } from "@dropsite/server";
 import {
+  createMemoryAuth,
   createMemoryRegistry,
   createMemoryStorage,
   type MemoryStorage,
@@ -40,16 +41,19 @@ export async function world(env: Record<string, string> = {}): Promise<World> {
     ...env,
   });
   const storage = createMemoryStorage({ apiBaseUrl: config.apiBaseUrl });
-  const app = createApi({ config, registry, storage });
+  const auth = createMemoryAuth(config);
+  const app = createApi({ config, registry, auth, storage });
   const users = {
     ana: { id: "usr_ana", token: generateAccessToken() },
     ben: { id: "usr_ben", token: generateAccessToken() },
   };
   for (const [name, user] of Object.entries(users)) {
-    await registry.createUser({
+    await auth.createUser({
       id: user.id,
       name: name === "ana" ? "Ana" : "Ben",
       email: `${name}@example.com`,
+      emailVerified: true,
+      canPublish: true,
       createdAt: new Date().toISOString(),
     });
     await registry.createAccessToken({

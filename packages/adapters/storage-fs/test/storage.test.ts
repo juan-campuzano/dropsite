@@ -9,7 +9,10 @@ import {
   type Registry,
   type SiteFile,
 } from "@dropsite/server";
-import { createMemoryRegistry } from "@dropsite/server/testing";
+import {
+  createMemoryAuth,
+  createMemoryRegistry,
+} from "@dropsite/server/testing";
 import { createStorageFsAdapter, type StorageFs } from "../src/index.js";
 
 const SECRET = "0123456789abcdef0123456789abcdef-storage";
@@ -542,10 +545,13 @@ describe("upload endpoint over the API", () => {
 
   beforeEach(async () => {
     registry = createMemoryRegistry();
-    await registry.createUser({
+    const memoryAuth = createMemoryAuth(config);
+    await memoryAuth.createUser({
       id: "usr_ana",
       name: "Ana",
       email: "ana@example.com",
+      emailVerified: true,
+      canPublish: true,
       createdAt: T0.toISOString(),
     });
     await registry.claimSite("my-site", "usr_ana", {
@@ -553,7 +559,13 @@ describe("upload endpoint over the API", () => {
       maxSites: 20,
       visibility: "public",
     });
-    app = createApi({ config, registry, storage, clock: () => now });
+    app = createApi({
+      config,
+      registry,
+      auth: memoryAuth,
+      storage,
+      clock: () => now,
+    });
   });
 
   async function pendingUpload(content: string) {
@@ -652,10 +664,13 @@ describe("the full deploy protocol over the API with storage-fs", () => {
       DROPSITE_UPLOAD_SECRET: SECRET,
       DROPSITE_AUTH_SECRET: "fedcba9876543210fedcba9876543210-auth",
     });
-    await registry.createUser({
+    const memoryAuth = createMemoryAuth(config);
+    await memoryAuth.createUser({
       id: "usr_ana",
       name: "Ana",
       email: "ana@example.com",
+      emailVerified: true,
+      canPublish: true,
       createdAt: T0.toISOString(),
     });
     const token = `ds_pat_${"A".repeat(43)}`;
@@ -666,7 +681,13 @@ describe("the full deploy protocol over the API with storage-fs", () => {
       label: null,
       createdAt: T0.toISOString(),
     });
-    const app = createApi({ config, registry, storage, clock: () => now });
+    const app = createApi({
+      config,
+      registry,
+      auth: memoryAuth,
+      storage,
+      clock: () => now,
+    });
     const auth = {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",

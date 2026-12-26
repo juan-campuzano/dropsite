@@ -6,7 +6,13 @@ import {
   loadConfig,
   type Config,
 } from "@dropsite/server";
+import { randomBytes } from "node:crypto";
+import pg from "pg";
 import { createPostgresRegistry } from "@dropsite/adapter-db-postgres";
+import {
+  createBetterAuthAdapter,
+  createSmtpMailer,
+} from "@dropsite/adapter-auth-better-auth";
 import { createStorageFsAdapter } from "@dropsite/adapter-storage-fs";
 import { ADMIN_USAGE, runAdmin } from "./admin.js";
 
@@ -29,14 +35,36 @@ async function main(argv: string[]): Promise<number> {
       return 1;
     }
     const registry = createPostgresRegistry({ connectionString: databaseUrl });
+    const pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
     try {
       await registry.migrate();
-      return await runAdmin(argv, registry, {
-        stdout: (t) => process.stdout.write(t),
-        stderr: (t) => process.stderr.write(t),
+      // Admin commands manage users only: nothing they do is signed, so the
+      // secret is only needed by the server itself.
+      const auth = createBetterAuthAdapter({
+        pool,
+        config: {
+          apiOrigin:
+            process.env.DROPSITE_API_ORIGIN?.trim() ||
+            "http://api.localhost:8080",
+          authSecret:
+            process.env.DROPSITE_AUTH_SECRET || randomBytes(32).toString("hex"),
+          signup: "closed",
+          oauth: { github: null, google: null },
+          mail: null,
+        },
       });
+      return await runAdmin(
+        argv,
+        { registry, auth },
+        {
+          stdout: (t) => process.stdout.write(t),
+          stderr: (t) => process.stderr.write(t),
+          readLine: readFirstLine,
+        },
+      );
     } finally {
       await registry.close();
+      await pool.end();
     }
   }
 
@@ -59,6 +87,17 @@ async function main(argv: string[]): Promise<number> {
       logger.error("database_connection_lost", { message: error.message }),
   });
   await registry.migrate();
+  const authPool = new pg.Pool({ connectionString: config.databaseUrl });
+  authPool.on("error", (error) =>
+    logger.error("database_connection_lost", { message: error.message }),
+  );
+  const auth = createBetterAuthAdapter({
+    pool: authPool,
+    config,
+    mailer: config.mail
+      ? createSmtpMailer(config.mail.smtpUrl, config.mail.from)
+      : undefined,
+  });
   const storage = createStorageFsAdapter({
     root: process.env.DROPSITE_SITES_DIR?.trim() || "/srv/sites",
     uploadSecret: config.uploadSecret,
@@ -68,6 +107,7 @@ async function main(argv: string[]): Promise<number> {
   const app = createApi({
     config,
     registry,
+    auth,
     storage,
     logger,
     extraHealthChecks: [() => storage.ping()],
@@ -86,7 +126,19 @@ async function main(argv: string[]): Promise<number> {
   });
   await storage.idle();
   await registry.close();
+  await authPool.end();
   return 0;
+}
+
+/** The first line of stdin, or "" when stdin is empty or a terminal. */
+async function readFirstLine(): Promise<string> {
+  if (process.stdin.isTTY) return "";
+  let data = "";
+  for await (const chunk of process.stdin) {
+    data += String(chunk);
+    if (data.includes("\n")) break;
+  }
+  return data.split(/\r?\n/)[0] ?? "";
 }
 
 main(process.argv.slice(2)).then(

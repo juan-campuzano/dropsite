@@ -2,7 +2,8 @@ import { createApp, type ApiApp, type HealthCheck } from "./app.js";
 import { bearerAuth } from "./auth.js";
 import type { Config } from "./config.js";
 import { silentLogger, type Logger } from "./logger.js";
-import type { Registry, SiteStorage } from "./ports.js";
+import type { Auth, Registry, SiteStorage } from "./ports.js";
+import { platformRoutes } from "./routes/platform.js";
 import { createKeyedMutex } from "./mutex.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { deployRoutes } from "./routes/deploys.js";
@@ -14,6 +15,8 @@ export interface ApiDependencies {
   config: Config;
   registry: Registry;
   storage: SiteStorage;
+  /** Users and sign-in on the API host (milestone 2). */
+  auth: Auth;
   logger?: Logger;
   /** Current time. Tests pass a controllable clock. */
   clock?: () => Date;
@@ -21,7 +24,7 @@ export interface ApiDependencies {
   extraHealthChecks?: HealthCheck[];
 }
 
-/** The milestone 1 API: `createApp` plus authentication and the `/v1` routes. */
+/** The API: `createApp` plus the platform pages, authentication and the `/v1` routes. */
 export function createApi(deps: ApiDependencies): ApiApp {
   const clock = deps.clock ?? (() => new Date());
   const logger = deps.logger ?? silentLogger;
@@ -32,12 +35,19 @@ export function createApi(deps: ApiDependencies): ApiApp {
     logger,
     healthChecks: [
       () => deps.registry.ping(),
+      () => deps.auth.ping(),
       ...(deps.extraHealthChecks ?? []),
     ],
+    platform: (app) =>
+      platformRoutes(app, {
+        config: deps.config,
+        auth: deps.auth,
+        rateLimits,
+      }),
     routes: (api) => {
       api.use(
         "*",
-        bearerAuth(deps.registry, clock, {
+        bearerAuth(deps.registry, deps.auth, clock, {
           cliIdleDays: deps.config.limits.cliTokenIdleDays,
         }),
       );
@@ -46,7 +56,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
         storage: deps.storage,
         clock,
       });
-      meRoutes(api, rateLimits);
+      meRoutes(api, rateLimits, deps.config);
       const routeDeps = {
         config: deps.config,
         registry: deps.registry,

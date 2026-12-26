@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app.js";
 import { ApiError } from "./errors.js";
-import type { Registry } from "./ports.js";
+import type { Auth, Registry } from "./ports.js";
 import { ACCOUNT_TOKEN_PATTERN, hashToken } from "./tokens.js";
 
 /** Same error for a missing, malformed, unknown or revoked token. */
@@ -18,6 +18,7 @@ export function unauthenticated(): ApiError {
  */
 export function bearerAuth(
   registry: Registry,
+  auth: Pick<Auth, "getUser">,
   clock: () => Date,
   opts: { cliIdleDays: number } = { cliIdleDays: 90 },
 ): MiddlewareHandler<AppEnv> {
@@ -32,7 +33,7 @@ export function bearerAuth(
       now: clock(),
       cliIdleDays: opts.cliIdleDays,
     });
-    const user = record ? await registry.getUser(record.userId) : null;
+    const user = record ? await auth.getUser(record.userId) : null;
     if (!record || !user) throw unauthenticated();
     c.set("user", user);
     c.set("tokenId", tokenHash.slice(0, 32));

@@ -36,7 +36,14 @@ describe("CLI account and listing commands", () => {
     );
     expect(res.code).toBe(0);
     expect(JSON.parse(res.stdout)).toEqual({
-      user: { id: w.ana.id, name: "Ana", email: "ana@example.com" },
+      user: {
+        id: w.ana.id,
+        name: "Ana",
+        email: "ana@example.com",
+        image: null,
+        emailVerified: true,
+        canPublish: true,
+      },
       apiUrl: API_URL,
     });
   });

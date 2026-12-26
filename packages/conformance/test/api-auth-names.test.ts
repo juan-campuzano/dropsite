@@ -39,7 +39,11 @@ describeProfile("default", "authentication", () => {
     const ana = newUser("Ana");
     const res = await api("GET", "/me", { token: ana.token });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ id: ana.id, name: "Ana", email: ana.email });
+    expect(res.body).toMatchObject({
+      id: ana.id,
+      name: "Ana",
+      email: ana.email,
+    });
   });
 
   test("M1-AUTH-005 authenticated responses carry Cache-Control: no-store and X-Request-Id", async () => {

@@ -22,6 +22,24 @@ if (!url && process.env.CI) {
 
 const opened: PostgresRegistry[] = [];
 const schemas: string[] = [];
+const schemaOf = new Map<unknown, string>();
+
+/** Adds a user row: users live in the Auth adapter, but share this table. */
+async function seedUser(
+  schema: string,
+  user: { id: string; name: string; email: string },
+): Promise<void> {
+  const client = new pg.Client({
+    connectionString: url,
+    options: `-c search_path=${schema}`,
+  });
+  await client.connect();
+  await client.query(
+    "INSERT INTO users (id, email, name, created_at) VALUES ($1, $2, $3, now())",
+    [user.id, user.email, user.name],
+  );
+  await client.end();
+}
 
 async function freshRegistry(): Promise<{
   registry: PostgresRegistry;
@@ -43,6 +61,7 @@ async function freshRegistry(): Promise<{
   });
   await registry.migrate();
   opened.push(registry);
+  schemaOf.set(registry, schema);
   return { registry, schema };
 }
 
@@ -60,6 +79,7 @@ if (url) {
   describeRegistryContract(
     "db-postgres",
     async () => (await freshRegistry()).registry,
+    (registry, user) => seedUser(schemaOf.get(registry)!, user),
   );
 
   describe("db-postgres", () => {
@@ -93,11 +113,10 @@ if (url) {
     test("M1-AUTH-006 the registry stores no column that equals the token", async () => {
       const { registry, schema } = await freshRegistry();
       const token = `ds_pat_${randomBytes(32).toString("base64url")}`;
-      await registry.createUser({
+      await seedUser(schema, {
         id: "usr_ana",
         name: "Ana",
         email: "ana@example.com",
-        createdAt: new Date().toISOString(),
       });
       await registry.createAccessToken({
         id: "tok_1",
@@ -106,9 +125,9 @@ if (url) {
         label: "laptop",
         createdAt: new Date().toISOString(),
       });
-      await registry.findUserByTokenHash(
+      await registry.findAccessToken(
         createHash("sha256").update(token).digest("hex"),
-        { now: new Date() },
+        { now: new Date(), cliIdleDays: 90 },
       );
 
       const client = new pg.Client({
@@ -180,8 +199,20 @@ if (url) {
         kind: "pat",
         expiresAt: null,
       });
-      expect(await registry.getUser("usr_old")).toMatchObject({
+      const client2 = new pg.Client({
+        connectionString: url,
+        options: `-c search_path=${schema}`,
+      });
+      await client2.connect();
+      const { rows } = await client2.query(
+        "SELECT email, email_verified, can_publish FROM users WHERE id = 'usr_old'",
+      );
+      await client2.end();
+      // Milestone 1 users become verified publishers (migration 3).
+      expect(rows[0]).toEqual({
         email: "old@example.com",
+        email_verified: true,
+        can_publish: true,
       });
     });
   });

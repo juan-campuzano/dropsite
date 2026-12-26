@@ -10,25 +10,20 @@ import type { Registry } from "./ports.js";
  * checks, so a request rejected for either does not count. Uploads count
  * toward no limit.
  */
+const SIGN_IN_MAX = 10;
+const SIGN_IN_WINDOW = 900;
+
 export function createRateLimiter(
   registry: Registry,
   config: Config,
   clock: () => Date,
 ) {
-  async function hit(
-    key: string,
-    max: number,
-    windowSeconds: number,
-    limit: string,
-  ): Promise<void> {
-    const now = clock();
-    const count = await registry.hitRateLimit(key, { now, windowSeconds });
-    if (count <= max) return;
-    const nowSeconds = now.getTime() / 1000;
+  function limited(max: number, windowSeconds: number, limit: string) {
+    const nowSeconds = clock().getTime() / 1000;
     const windowEnd =
       (Math.floor(nowSeconds / windowSeconds) + 1) * windowSeconds;
     const retryAfter = Math.max(1, Math.ceil(windowEnd - nowSeconds));
-    throw new ApiError(
+    return new ApiError(
       "rate_limited",
       `Too many requests. Try again in ${retryAfter} seconds.`,
       {
@@ -37,6 +32,24 @@ export function createRateLimiter(
       },
     );
   }
+
+  async function hit(
+    key: string,
+    max: number,
+    windowSeconds: number,
+    limit: string,
+  ): Promise<void> {
+    const count = await registry.hitRateLimit(key, {
+      now: clock(),
+      windowSeconds,
+    });
+    if (count > max) throw limited(max, windowSeconds, limit);
+  }
+
+  const signInKeys = (email: string, ip: string) => [
+    `signin:email:${email.trim().toLowerCase()}`,
+    `signin:ip:${ip}`,
+  ];
 
   const { limits } = config;
   return {
@@ -56,6 +69,29 @@ export function createRateLimiter(
         3600,
         "claimsPerHour",
       ),
+    /**
+     * Failed sign-ins: per email and per client IP, 10 per 15 minutes
+     * (spec/milestone-2/accounts.md#sign-in-errors). `checkSignIn` throws
+     * `rate_limited` once either key has 10 failures in the window;
+     * `signInFailed` records one. Successful sign-ins count toward nothing.
+     */
+    checkSignIn: async (email: string, ip: string) => {
+      for (const key of signInKeys(email, ip)) {
+        const count = await registry.peekRateLimit(key, {
+          now: clock(),
+          windowSeconds: SIGN_IN_WINDOW,
+        });
+        if (count >= SIGN_IN_MAX)
+          throw limited(SIGN_IN_MAX, SIGN_IN_WINDOW, "signInAttempts");
+      }
+    },
+    signInFailed: async (email: string, ip: string) => {
+      for (const key of signInKeys(email, ip))
+        await registry.hitRateLimit(key, {
+          now: clock(),
+          windowSeconds: SIGN_IN_WINDOW,
+        });
+    },
     /** `createDeploy`: per user, per hour. */
     deploy: (c: Context<AppEnv>) =>
       hit(

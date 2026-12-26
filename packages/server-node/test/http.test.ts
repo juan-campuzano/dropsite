@@ -10,6 +10,7 @@ import {
   loadConfig,
 } from "@dropsite/server";
 import {
+  createMemoryAuth,
   createMemoryRegistry,
   createMemoryStorage,
 } from "@dropsite/server/testing";
@@ -29,11 +30,14 @@ describe("the API over @hono/node-server", () => {
       DROPSITE_AUTH_SECRET: "fedcba9876543210fedcba9876543210-auth",
     });
     const registry = createMemoryRegistry();
+    const auth = createMemoryAuth(config);
     const now = new Date().toISOString();
-    await registry.createUser({
+    await auth.createUser({
       id: "usr_ana",
       name: "Ana",
       email: "ana@example.com",
+      emailVerified: true,
+      canPublish: true,
       createdAt: now,
     });
     await registry.createAccessToken({
@@ -46,6 +50,7 @@ describe("the API over @hono/node-server", () => {
     const app = createApi({
       config,
       registry,
+      auth,
       storage: createMemoryStorage({ apiBaseUrl: config.apiBaseUrl }),
     });
     await new Promise<void>((resolve) => {

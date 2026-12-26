@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { createApi } from "../src/api.js";
 import type { Registry } from "../src/ports.js";
-import { createMemoryRegistry } from "../src/testing/index.js";
+import {
+  createMemoryAuth,
+  createMemoryRegistry,
+} from "../src/testing/index.js";
 import {
   ACCESS_TOKEN_PATTERN,
   generateAccessToken,
@@ -12,15 +15,20 @@ import { recordingStorage, testConfig, type ErrorJson } from "./helpers.js";
 
 describe("personal access tokens", () => {
   let registry: Registry;
+  let auth: ReturnType<typeof createMemoryAuth>;
   let anaToken: string;
   let app: ReturnType<typeof createApi>;
 
   beforeEach(async () => {
     registry = createMemoryRegistry();
-    await registry.createUser({
+    const config = testConfig();
+    auth = createMemoryAuth(config);
+    await auth.createUser({
       id: "usr_ana",
       name: "Ana",
       email: "ana@example.com",
+      emailVerified: true,
+      canPublish: true,
       createdAt: new Date().toISOString(),
     });
     anaToken = generateAccessToken();
@@ -32,7 +40,8 @@ describe("personal access tokens", () => {
       createdAt: new Date().toISOString(),
     });
     app = createApi({
-      config: testConfig(),
+      config,
+      auth,
       registry,
       storage: recordingStorage(),
     });
@@ -110,6 +119,9 @@ describe("personal access tokens", () => {
       id: "usr_ana",
       name: "Ana",
       email: "ana@example.com",
+      image: null,
+      emailVerified: true,
+      canPublish: true,
     });
   });
 
@@ -131,6 +143,7 @@ describe("personal access tokens", () => {
     expect((await app.request("/healthz")).status).toBe(200);
     const down = createApi({
       config: testConfig(),
+      auth,
       registry: { ...registry, ping: () => Promise.reject(new Error("down")) },
       storage: recordingStorage(),
     });
@@ -144,10 +157,13 @@ describe("CLI tokens", () => {
     let now = new Date("2027-01-10T15:00:00.000Z").getTime();
     const clock = () => new Date(now);
     const day = 24 * 60 * 60 * 1000;
-    await registry.createUser({
+    const auth = createMemoryAuth(testConfig());
+    await auth.createUser({
       id: "usr_ana",
       name: "Ana",
       email: "ana@example.com",
+      emailVerified: true,
+      canPublish: true,
       createdAt: clock().toISOString(),
     });
     const token = generateCliToken();
@@ -162,6 +178,7 @@ describe("CLI tokens", () => {
     });
     const app = createApi({
       config: testConfig(),
+      auth,
       registry,
       storage: recordingStorage(),
       clock,

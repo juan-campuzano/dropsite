@@ -128,4 +128,60 @@ CREATE TABLE device_codes (
 CREATE INDEX device_codes_user_code_idx ON device_codes (user_code);
 `,
   },
+  {
+    version: 3,
+    name: "auth tables (Better Auth)",
+    sql: `
+-- Users move to the Auth adapter (spec/milestone-2/accounts.md). The users
+-- table stays shared: Better Auth reads and writes it, and the registry
+-- refers to it.
+ALTER TABLE users
+  ADD COLUMN email_verified boolean NOT NULL DEFAULT false,
+  ADD COLUMN image text,
+  ADD COLUMN updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  ADD COLUMN can_publish boolean NOT NULL DEFAULT false;
+ALTER TABLE users ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP;
+-- Milestone 1 users were created by the operator: verified publishers.
+UPDATE users SET email_verified = true, can_publish = true, email = lower(email);
+
+CREATE TABLE auth_sessions (
+  id          text PRIMARY KEY,
+  expires_at  timestamptz NOT NULL,
+  token       text NOT NULL UNIQUE,
+  created_at  timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  timestamptz NOT NULL,
+  ip_address  text,
+  user_agent  text,
+  user_id     text NOT NULL REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE INDEX auth_sessions_user_id_idx ON auth_sessions (user_id);
+
+CREATE TABLE auth_accounts (
+  id                        text PRIMARY KEY,
+  account_id                text NOT NULL,
+  provider_id               text NOT NULL,
+  user_id                   text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  access_token              text,
+  refresh_token             text,
+  id_token                  text,
+  access_token_expires_at   timestamptz,
+  refresh_token_expires_at  timestamptz,
+  scope                     text,
+  password                  text,
+  created_at                timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at                timestamptz NOT NULL
+);
+CREATE INDEX auth_accounts_user_id_idx ON auth_accounts (user_id);
+
+CREATE TABLE auth_verifications (
+  id          text PRIMARY KEY,
+  identifier  text NOT NULL,
+  value       text NOT NULL,
+  expires_at  timestamptz NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX auth_verifications_identifier_idx ON auth_verifications (identifier);
+`,
+  },
 ];

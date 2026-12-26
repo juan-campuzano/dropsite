@@ -4,6 +4,8 @@
  */
 export { describeRegistryContract } from "./registry-contract.js";
 export { createMemoryRegistry } from "./memory-registry.js";
+export { createMemoryAuth } from "./memory-auth.js";
+export type { MemoryAuth } from "./memory-auth.js";
 export { createRecordingStorage } from "./recording-storage.js";
 export { createMemoryStorage } from "./memory-storage.js";
 export type { MemoryStorage } from "./memory-storage.js";
