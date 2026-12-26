@@ -19,6 +19,13 @@ export default tseslint.config(
     rules: { "@typescript-eslint/no-explicit-any": "off" },
   },
   {
+    // Examples are plain browser scripts that use the SDK's global.
+    files: ["examples/**/*.js"],
+    languageOptions: {
+      globals: { window: "readonly", document: "readonly" },
+    },
+  },
+  {
     files: ["scripts/**/*.mjs"],
     languageOptions: {
       globals: { URL: "readonly", console: "readonly", process: "readonly" },
