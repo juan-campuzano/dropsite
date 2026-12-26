@@ -13,8 +13,13 @@ export interface AppEnv {
     user: User;
     /** Identifies the caller's access token for rate limits: a prefix of its hash, never the token. */
     tokenId: string;
-    /** The stored record id and kind of the account token that authenticated the request. */
-    token: { id: string; kind: "pat" | "cli" };
+    /**
+     * The token that authenticated the request: an account token's stored
+     * record id and kind, or a site token (which has no record) with its site.
+     */
+    token:
+      | { id: string; kind: "pat" | "cli" }
+      | { id: null; kind: "site"; site: string; siteId: string };
   };
 }
 

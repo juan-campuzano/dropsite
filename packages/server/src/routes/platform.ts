@@ -36,7 +36,7 @@ export function clientIp(c: Context<AppEnv>): string {
   return forwarded?.split(",")[0]?.trim() || "direct";
 }
 
-function htmlResponse(
+export function htmlResponse(
   status: number,
   body: string,
   setCookies: string[] = [],
@@ -47,7 +47,10 @@ function htmlResponse(
   return new Response(body, { status, headers });
 }
 
-function redirect(location: string, setCookies: string[] = []): Response {
+export function redirect(
+  location: string,
+  setCookies: string[] = [],
+): Response {
   const headers = new Headers({ Location: location });
   for (const cookie of setCookies) headers.append("Set-Cookie", cookie);
   return new Response(null, { status: 302, headers });
@@ -342,7 +345,11 @@ export function platformRoutes(app: ApiApp, deps: PlatformDependencies): void {
     const denied = checkOrigin(c);
     if (denied) return denied;
     const headers = await auth.signOut(c.req.raw);
-    return redirect("/login", headers.getSetCookie());
+    const fields = await form(c);
+    const next = safeNext(fields.next);
+    const target =
+      next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
+    return redirect(target, headers.getSetCookie());
   });
 
   app.get("/verify-email", (c) => {

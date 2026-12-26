@@ -17,3 +17,4 @@ export * from "./paths.js";
 export * from "./manifest.js";
 export * from "./mutex.js";
 export * from "./access.js";
+export * from "./site-auth.js";
