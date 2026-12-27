@@ -247,12 +247,14 @@ async function uploadAll(
             ) as unknown as ReadableStream<Uint8Array>,
         });
       } catch (error) {
-        if (
+        // The API names a mismatch. Object storage refuses with its own
+        // codes, or the request fails for a wrong length, so otherwise ask
+        // the file itself (spec/milestone-3/storage.md#uploads).
+        const mismatch =
           error instanceof ApiResponseError &&
-          (error.code === "hash_mismatch" || error.code === "size_mismatch")
-        ) {
+          (error.code === "hash_mismatch" || error.code === "size_mismatch");
+        if (mismatch || (await hasChanged(file.absolute, upload.hash)))
           throw changedOnDisk(file.path);
-        }
         throw error;
       }
     }
@@ -260,6 +262,11 @@ async function uploadAll(
   await Promise.all(
     Array.from({ length: Math.min(PARALLEL_UPLOADS, uploads.length) }, worker),
   );
+}
+
+/** Whether the file no longer holds what was hashed, or cannot be read. */
+async function hasChanged(absolute: string, hash: string): Promise<boolean> {
+  return (await hashFile(absolute).catch(() => null)) !== hash;
 }
 
 /**

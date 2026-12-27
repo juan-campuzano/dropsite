@@ -262,6 +262,38 @@ describe("dropsite deploy", () => {
     expect(served(w, "change-site", "index.html")).toBe("version one");
   });
 
+  /** Object storage's answer to a refused upload, instead of the API's. */
+  const storageRefuses = (status: number, code: string) => {
+    const real = w.fetch;
+    w.fetch = async (input, init) => {
+      const req = new Request(input, init);
+      if (req.method !== "PUT") return real(req);
+      await req.arrayBuffer();
+      return new Response(`<Error><Code>${code}</Code></Error>`, {
+        status,
+        headers: { "content-type": "application/xml" },
+      });
+    };
+  };
+
+  test("M1-CLI-019 a changed file is reported whatever code the storage answers", async () => {
+    const dir = await folder(w, "site", { "index.html": "version one" });
+    storageRefuses(400, "BadDigest");
+    const res = await cli(w, ["deploy", dir, "--site", "s3-site", "--json"], {
+      env: { DROPSITE_TEST_CHANGE_AFTER_HASH: "index.html" },
+    });
+    expect(res.code).toBe(1);
+    expect(JSON.parse(res.stdout).error.code).toBe("file_changed");
+  });
+
+  test("a refused upload of an unchanged file keeps the storage's status", async () => {
+    const dir = await folder(w, "site", { "index.html": "version one" });
+    storageRefuses(403, "AccessDenied");
+    const res = await cli(w, ["deploy", dir, "--site", "s3-site", "--json"]);
+    expect(res.code).toBe(1);
+    expect(JSON.parse(res.stdout).error.code).toBe("http_403");
+  });
+
   test("finalize recovers once from deploy_incomplete by uploading the missing blobs again", async () => {
     const dir = await folder(w, "site", { "index.html": "a", "b.txt": "b" });
     const real = w.fetch;
