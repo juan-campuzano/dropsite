@@ -4,10 +4,14 @@ import type { Config } from "../config.js";
 import { ApiError } from "../errors.js";
 import type { Logger } from "../logger.js";
 import { parseManifest } from "../manifest.js";
-import type { KeyedMutex } from "../mutex.js";
 import { siteUrl } from "../names.js";
 import { DEPLOY_ID_PATTERN } from "../paths.js";
-import type { DeployRecord, Registry, SiteStorage } from "../ports.js";
+import type {
+  DeployRecord,
+  Registry,
+  SiteStorage,
+  SiteLock,
+} from "../ports.js";
 import type { RateLimiter } from "../rate-limit.js";
 import { InvalidCursorError } from "../registry-errors.js";
 import { newId } from "../tokens.js";
@@ -19,7 +23,7 @@ export interface DeploysDependencies {
   storage: SiteStorage;
   clock: () => Date;
   logger: Logger;
-  siteMutex: KeyedMutex;
+  siteLock: SiteLock;
   rateLimits: RateLimiter;
 }
 
@@ -65,7 +69,7 @@ function parseLimit(raw: string | undefined): number {
 
 /** The deploy protocol (spec/milestone-1/deploy-protocol.md). */
 export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
-  const { config, registry, storage, clock, logger, siteMutex, rateLimits } =
+  const { config, registry, storage, clock, logger, siteLock, rateLimits } =
     deps;
 
   api.post("/sites/:site/deploys", async (c) => {
@@ -82,7 +86,7 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
     const expiresAt = new Date(
       now.getTime() + config.limits.deployTtlSeconds * 1000,
     );
-    const { created, live } = await siteMutex(site.name, async () => {
+    const { created, live } = await siteLock(site.name, async () => {
       const result = await registry.createDeploy({
         id: newId("dep", 12),
         site: site.name,
@@ -201,7 +205,7 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
 
     // One finalize, create or delete of a site at a time: the files switch
     // and the registry change happen together, in order.
-    const finalized = await siteMutex(site.name, async () => {
+    const finalized = await siteLock(site.name, async () => {
       const deploy = await registry.getDeploy(site.name, id);
       if (!deploy) throw deployNotFound();
       if (deploy.status === "finalized") return deploy;

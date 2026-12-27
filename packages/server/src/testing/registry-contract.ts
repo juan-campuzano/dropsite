@@ -830,6 +830,23 @@ export function describeRegistryContract(
         ).toEqual({ kind: "invalid" });
       });
 
+      test("expired codes can be deleted", async () => {
+        await registry.createDeviceCode(device("a".repeat(64), "BCDFGHJK"));
+        // Still within its lifetime: kept, so a poll keeps saying why.
+        expect(
+          await registry.deleteExpiredDeviceCodes({ before: at(600) }),
+        ).toBe(0);
+        expect(
+          await registry.pollDeviceCode("a".repeat(64), { now: at(600) }),
+        ).toEqual({ kind: "expired" });
+        expect(
+          await registry.deleteExpiredDeviceCodes({ before: at(601) }),
+        ).toBe(1);
+        expect(
+          await registry.pollDeviceCode("a".repeat(64), { now: at(602) }),
+        ).toEqual({ kind: "invalid" });
+      });
+
       test("denied and expired codes", async () => {
         await registry.createDeviceCode(device("e".repeat(64), "LMNPQRST"));
         await registry.decideDeviceCode(

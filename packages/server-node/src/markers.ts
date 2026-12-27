@@ -14,6 +14,6 @@ export async function syncVisibilityMarkers(
 ): Promise<void> {
   const sites = await registry.listSiteVisibilities();
   for (const site of sites)
-    await storage.setVisibility(site.name, site.visibility);
+    await storage.setVisibility(site.name, site.visibility, site.id);
   logger.info("visibility_markers_synced", { sites: sites.length });
 }

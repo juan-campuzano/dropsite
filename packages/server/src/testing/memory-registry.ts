@@ -379,6 +379,17 @@ export function createMemoryRegistry(): Registry {
       });
     },
 
+    async deleteExpiredDeviceCodes({ before }) {
+      let count = 0;
+      for (const [hash, code] of deviceCodes) {
+        if (new Date(code.expiresAt) < before) {
+          deviceCodes.delete(hash);
+          count++;
+        }
+      }
+      return count;
+    },
+
     async findDeviceCodeByUserCode(userCode, { now }) {
       for (const code of deviceCodes.values()) {
         if (

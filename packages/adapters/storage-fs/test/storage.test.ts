@@ -758,7 +758,7 @@ describe("visibility marker (spec/milestone-2/docker.md)", () => {
 
   test("M2-FS-001 setVisibility creates the public marker and removes it again", async () => {
     await deploy("my-site", "dep_1", [file("index.html", "hi")]);
-    await storage.setVisibility("my-site", "public");
+    await storage.setVisibility("my-site", "public", "site_1");
     const stat = await fs.stat(marker("my-site"));
     expect(stat.isFile()).toBe(true);
     expect(stat.size).toBe(0);
@@ -768,18 +768,18 @@ describe("visibility marker (spec/milestone-2/docker.md)", () => {
         n.startsWith(".public-"),
       ),
     ).toEqual([]);
-    await storage.setVisibility("my-site", "public");
+    await storage.setVisibility("my-site", "public", "site_1");
     expect(await exists(marker("my-site"))).toBe(true);
 
-    await storage.setVisibility("my-site", "private");
+    await storage.setVisibility("my-site", "private", "site_1");
     expect(await exists(marker("my-site"))).toBe(false);
-    await storage.setVisibility("my-site", "signed-in");
+    await storage.setVisibility("my-site", "signed-in", "site_1");
     expect(await exists(marker("my-site"))).toBe(false);
     expect(await served("my-site", "index.html")).toBe("hi");
   });
 
   test("setVisibility works before the first deploy and survives activation and garbage collection", async () => {
-    await storage.setVisibility("new-site", "public");
+    await storage.setVisibility("new-site", "public", "site_1");
     expect(await exists(marker("new-site"))).toBe(true);
     await deploy("new-site", "dep_1", [file("index.html", "one")]);
     await deploy("new-site", "dep_2", [file("index.html", "two")]);
@@ -789,7 +789,7 @@ describe("visibility marker (spec/milestone-2/docker.md)", () => {
 
   test("M2-FS-004 removeSite removes the marker, files and staged files with the rest of the site", async () => {
     await deploy("my-site", "dep_1", [file("index.html", "hi")]);
-    await storage.setVisibility("my-site", "public");
+    await storage.setVisibility("my-site", "public", "site_1");
     await uploadFile("my-site", "file_kept", "picture");
     await storage.commitFile("my-site", "file_kept");
     await uploadFile("my-site", "file_staged", "pending");

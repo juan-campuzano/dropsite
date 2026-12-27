@@ -194,7 +194,7 @@ async function deploy(
   files: Record<string, string | Buffer>,
   visibility: "public" | "private" = "public",
 ): Promise<void> {
-  await storage.setVisibility(site, visibility);
+  await storage.setVisibility(site, visibility, "site_1");
   const deployId = `dep_edge_${++deployCounter}`;
   const live = new Set((await storage.listLiveFiles(site)).map((f) => f.hash));
   const manifest = Object.entries(files).map(([p, content]) => ({
@@ -322,7 +322,7 @@ describe.skipIf(!enabled)("edge (Caddy)", () => {
     await deploy("medium", { "index.html": "reserved by the operator" });
     await deploy("gone-site", { "index.html": "deleted" });
     await storage.removeSite("gone-site");
-    await storage.setVisibility("claimed-site", "public");
+    await storage.setVisibility("claimed-site", "public", "site_1");
 
     platform404 = await get("never-claimed", "/");
   });

@@ -38,12 +38,16 @@ export interface PostgresRegistry extends Registry {
   /** Closes the pool if the registry created it. */
   close(): Promise<void>;
   /**
-   * Every live site's name and visibility, for the start-up pass that brings
+   * Every live site's id, name and visibility, for the start-up pass that brings
    * the storage's public markers in line with the registry
    * (spec/milestone-2/docker.md#migration-from-milestone-1).
    */
   listSiteVisibilities(): Promise<
-    Array<{ name: string; visibility: SiteRecord["visibility"] }>
+    Array<{
+      id: string;
+      name: string;
+      visibility: SiteRecord["visibility"];
+    }>
   >;
 }
 
@@ -231,10 +235,11 @@ export function createPostgresRegistry(
 
     async listSiteVisibilities() {
       const { rows } = await pool.query<{
+        id: string;
         name: string;
         visibility: SiteRecord["visibility"];
       }>(
-        `SELECT name, visibility FROM sites WHERE deleted_at IS NULL ORDER BY name COLLATE "C"`,
+        `SELECT id, name, visibility FROM sites WHERE deleted_at IS NULL ORDER BY name COLLATE "C"`,
       );
       return rows;
     },
@@ -676,6 +681,14 @@ export function createPostgresRegistry(
           new Date(Date.parse(record.createdAt) - DAY_MS),
         ]);
       }
+    },
+
+    async deleteExpiredDeviceCodes({ before }) {
+      const { rowCount } = await pool.query(
+        "DELETE FROM device_codes WHERE expires_at < $1",
+        [before],
+      );
+      return rowCount ?? 0;
     },
 
     async findDeviceCodeByUserCode(userCode, { now }) {

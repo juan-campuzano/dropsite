@@ -3,7 +3,6 @@ import { readJsonBody } from "../body.js";
 import type { Config } from "../config.js";
 import { ApiError } from "../errors.js";
 import type { Logger } from "../logger.js";
-import type { KeyedMutex } from "../mutex.js";
 import type { RateLimiter } from "../rate-limit.js";
 import { isReservedName, isValidSiteName, siteUrl } from "../names.js";
 import type {
@@ -12,6 +11,7 @@ import type {
   SiteRecord,
   SiteStorage,
   Visibility,
+  SiteLock,
 } from "../ports.js";
 import { canPublish } from "./me.js";
 
@@ -22,7 +22,7 @@ export interface SitesDependencies {
   storage: SiteStorage;
   clock: () => Date;
   logger: Logger;
-  siteMutex: KeyedMutex;
+  siteLock: SiteLock;
   rateLimits: RateLimiter;
 }
 
@@ -131,7 +131,7 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     storage,
     clock,
     logger,
-    siteMutex,
+    siteLock,
     rateLimits,
   } = deps;
 
@@ -181,8 +181,8 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     });
     switch (result.kind) {
       case "created":
-        await siteMutex(name, () =>
-          storage.setVisibility(name, result.site.visibility),
+        await siteLock(name, () =>
+          storage.setVisibility(name, result.site.visibility, result.site.id),
         );
         return c.json(siteJson(result.site, config), 201);
       case "existing":
@@ -235,13 +235,13 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     // Opening up: the registry first, then the edge. Restricting: the edge
     // first. Either way the edge never serves the site more openly than the
     // registry allows.
-    const updated = await siteMutex(site.name, async () => {
+    const updated = await siteLock(site.name, async () => {
       if (visibility === "public") {
         const record = await registry.setSiteVisibility(site.name, visibility);
-        if (record) await storage.setVisibility(site.name, visibility);
+        if (record) await storage.setVisibility(site.name, visibility, site.id);
         return record;
       }
-      await storage.setVisibility(site.name, visibility);
+      await storage.setVisibility(site.name, visibility, site.id);
       return registry.setSiteVisibility(site.name, visibility);
     });
     if (!updated) throw siteNotFound();
@@ -265,8 +265,8 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     );
     // The registry first: once the site is gone there, no finalize can make a
     // new version live. Then the files stop being served, before the 204.
-    // The mutex keeps a finalize of this site from running in between.
-    const deleted = await siteMutex(site.name, async () => {
+    // The lock keeps a finalize of this site from running in between.
+    const deleted = await siteLock(site.name, async () => {
       if (!(await registry.deleteSite(site.name, { now, cooldownUntil })))
         return false;
       await storage.removeSite(site.name);
