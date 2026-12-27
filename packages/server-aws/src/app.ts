@@ -3,6 +3,7 @@
  * `storage-s3` and `db-postgres`, for several instances behind CloudFront
  * (spec/milestone-3/api.md).
  */
+import { createAiBedrockAdapter } from "@dropsite/adapter-ai-bedrock";
 import {
   createBetterAuthAdapter,
   createSmtpMailer,
@@ -25,6 +26,8 @@ import {
   loadConfig,
   requestFromEdge,
   runMaintenance,
+  type AI,
+  type Config,
   type Logger,
 } from "@dropsite/server";
 import { required, type Env } from "./settings.js";
@@ -40,6 +43,16 @@ export interface AwsAppOptions {
   edge: EdgeStore;
   sdkScript?: string;
   logger?: Logger;
+}
+
+/** On AWS the model is Amazon Bedrock, reached with the function's role. */
+function aiAdapter(config: Config): AI | undefined {
+  if (!config.ai) return undefined;
+  if (config.ai.provider !== "bedrock")
+    throw new Error(
+      `DROPSITE_AI_PROVIDER=${config.ai.provider} is for Docker. Use bedrock here.`,
+    );
+  return createAiBedrockAdapter({ model: config.ai.model });
 }
 
 export interface AwsApp {
@@ -93,6 +106,7 @@ export function createAwsApp(options: AwsAppOptions): AwsApp {
     database,
     storage,
     siteLock: lock.run,
+    ai: aiAdapter(config),
     sdkScript: options.sdkScript,
     logger,
     // `GET /healthz` must leave a suspended database asleep.

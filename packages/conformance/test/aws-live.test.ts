@@ -1,6 +1,6 @@
 /**
- * The criteria of milestone 3 that only a real deployment on AWS and Neon can
- * show (spec/milestone-3/acceptance.md). deploy/aws/conformance.sh runs them
+ * The criteria of milestones 3 and 4 that only a real deployment on AWS and
+ * Neon can show (their acceptance.md). deploy/aws/conformance.sh runs them
  * with the `live` profile.
  */
 import { execFileSync } from "node:child_process";
@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { expect, test, vi } from "vitest";
 import { newUser, uniqueName } from "../src/admin.js";
+import { aiSite, chat, events, user as ask } from "../src/ai.js";
 import { api, upload } from "../src/api.js";
 import { apiOrigin, rawRequest } from "../src/browser.js";
 import { dropsite, freshHome, loginArgs } from "../src/cli.js";
@@ -255,6 +256,33 @@ describeProfile("live", "AWS", () => {
       });
       expect(me.status).toBe(200);
       expect(Date.now() - start).toBeLessThan(15_000);
+    },
+  );
+
+  test.runIf(onAws)(
+    "M4-AI-016 an answer arrives in pieces through CloudFront",
+    async () => {
+      const ana = newUser("Ana");
+      const site = await aiSite(ana);
+      const res = await chat(site, ana.token, {
+        ...ask("Count from 1 to 200, in words."),
+        maxTokens: 600,
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/event-stream");
+
+      // Each read of the body that carried a piece of the answer.
+      const decoder = new TextDecoder();
+      const reads: number[] = [];
+      let body = "";
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        const text = decoder.decode(chunk, { stream: true });
+        if (text.includes("event: delta")) reads.push(Date.now());
+        body += text;
+      }
+      expect(reads.length).toBeGreaterThan(1);
+      expect(reads.at(-1)!).toBeGreaterThan(reads[0]!);
+      expect(events(body).at(-1)!.event).toBe("done");
     },
   );
 });

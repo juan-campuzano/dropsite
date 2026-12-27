@@ -112,6 +112,72 @@ describe("the synthesized template", () => {
     });
   });
 
+  test("the API function alone may call the model, and streams are not compressed", () => {
+    const grants = Object.values(template.findResources("AWS::IAM::Policy"))
+      .flatMap(
+        (policy) =>
+          (
+            policy as {
+              Properties: {
+                PolicyDocument: {
+                  Statement: { Action: unknown; Resource: unknown }[];
+                };
+              };
+            }
+          ).Properties.PolicyDocument.Statement,
+      )
+      .filter((statement) => JSON.stringify(statement).includes("bedrock:"));
+    expect(grants).toHaveLength(1);
+    expect(grants[0]!.Action).toBe("bedrock:InvokeModelWithResponseStream");
+    expect(JSON.stringify(grants[0]!.Resource)).toContain(
+      ":bedrock:us-east-1::foundation-model/amazon.nova-micro-v1:0",
+    );
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Environment: {
+        Variables: Match.objectLike({
+          DROPSITE_AI_PROVIDER: "bedrock",
+          DROPSITE_AI_MODEL: "amazon.nova-micro-v1:0",
+        }),
+      },
+    });
+    template.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: {
+        DefaultCacheBehavior: Match.objectLike({ Compress: false }),
+      },
+    });
+  });
+
+  test("an inference profile is granted with the model it routes to", () => {
+    const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
+    const env = { account: "123456789012", region: "us-east-1" };
+    const { zone } = new DnsStack(app, "Dns", {
+      env,
+      appsDomain: "apps.example.com",
+    });
+    const build = (id: string, model: string) =>
+      new DropsiteStack(app, id, {
+        env,
+        appsDomain: "apps.example.com",
+        apiHost: "api.example.com",
+        budgetEmail: "ops@example.com",
+        concurrency: 10,
+        settings: { DROPSITE_AI_MODEL: model },
+        zone,
+      });
+    const policies = JSON.stringify(
+      Template.fromStack(
+        build("Profile", "us.amazon.nova-micro-v1:0"),
+      ).findResources("AWS::IAM::Policy"),
+    );
+    expect(policies).toContain("inference-profile/us.amazon.nova-micro-v1:0");
+    expect(policies).toContain(
+      ":bedrock:*::foundation-model/amazon.nova-micro-v1:0",
+    );
+    expect(() =>
+      build("Arn", "arn:aws:bedrock:us-east-1:1:inference-profile/x"),
+    ).toThrow("not its ARN");
+  }, 120_000);
+
   test("two distributions, the functions and their store, the API and the schedule", () => {
     template.resourceCountIs("AWS::CloudFront::Distribution", 2);
     template.resourceCountIs("AWS::CloudFront::Function", 3);

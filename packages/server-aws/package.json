@@ -15,6 +15,7 @@
     "@aws-sdk/client-cloudfront-keyvaluestore": "^3.1197.0",
     "@aws-sdk/client-s3": "^3.1197.0",
     "@aws-sdk/client-ssm": "^3.1197.0",
+    "@dropsite/adapter-ai-bedrock": "workspace:*",
     "@dropsite/adapter-auth-better-auth": "workspace:*",
     "@dropsite/adapter-db-postgres": "workspace:*",
     "@dropsite/adapter-storage-s3": "workspace:*",

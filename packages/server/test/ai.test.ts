@@ -126,6 +126,37 @@ describe("AI proxy", () => {
     expect((await used(t)).used).toBe(HELLO_RESERVED);
   });
 
+  test("blank content and an opening by the assistant are refused", async () => {
+    const t = await setup(scripted(answer));
+    const user = { role: "user", content: "hi" };
+    for (const messages of [
+      [{ role: "user", content: "  \n" }],
+      [{ role: "assistant", content: "Hello" }, user],
+      [
+        { role: "system", content: "Be short." },
+        { role: "assistant", content: "Hello" },
+        user,
+      ],
+    ]) {
+      expect((await t.chat({ messages })).status).toBe(400);
+    }
+    expect((await used(t)).used).toBe(0);
+  });
+
+  test("a database failure while settling keeps the answer whole", async () => {
+    const t = await setup(scripted(answer));
+    t.registry.adjustAiTokens = async () => {
+      throw new Error("database gone");
+    };
+    expect(events(await (await t.chat()).text()).at(-1)).toEqual([
+      "done",
+      expect.objectContaining({
+        finishReason: "stop",
+        remainingTokens: 50_000 - HELLO_RESERVED,
+      }),
+    ]);
+  });
+
   test("a client that leaves aborts the provider and stays counted", async () => {
     const ai = scripted([answer[0]!, "hang"]);
     const t = await setup(ai);
