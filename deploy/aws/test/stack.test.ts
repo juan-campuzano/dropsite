@@ -4,6 +4,7 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, test } from "vitest";
 import { DnsStack } from "../lib/dns-stack.js";
 import { DropsiteStack } from "../lib/dropsite-stack.js";
+import { parseConcurrency } from "../lib/settings.js";
 
 let template: Template;
 let dns: Template;
@@ -29,6 +30,14 @@ beforeAll(() => {
 
 const all = () =>
   Object.values(template.toJSON().Resources) as { Type: string }[];
+
+test("concurrency is a positive number or none", () => {
+  expect(parseConcurrency(undefined)).toBe(10);
+  expect(parseConcurrency("3")).toBe(3);
+  expect(parseConcurrency("none")).toBeUndefined();
+  for (const value of ["0", "-1", "1.5", "many", ""])
+    expect(() => parseConcurrency(value), value).toThrow();
+});
 
 describe("the synthesized template", () => {
   test("M3-DEPLOY-001 it has a private bucket, a budget, no database and no secret value", () => {

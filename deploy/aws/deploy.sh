@@ -6,7 +6,7 @@
 #
 # Needs DROPSITE_APPS_DOMAIN, DROPSITE_API_HOST and DROPSITE_BUDGET_EMAIL, and
 # for a full deploy DROPSITE_OWNER_URL. DROPSITE_CONCURRENCY sets the most API
-# instances at once (10), and DROPSITE_SETTINGS other settings of the API, as
+# instances at once (10, or "none" to reserve nothing), and DROPSITE_SETTINGS other settings of the API, as
 # JSON: {"DROPSITE_SIGNUP":"open"}.
 source "$(dirname "$0")/lib.sh"
 need DROPSITE_APPS_DOMAIN DROPSITE_API_HOST DROPSITE_BUDGET_EMAIL

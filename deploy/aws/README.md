@@ -52,8 +52,10 @@ dropsite login --api https://api.example.com
 dropsite deploy ./my-folder
 ```
 
+The API reserves 10 concurrent executions, which bounds the cost of abuse.
 Some new AWS accounts may run only 10 functions at once, which leaves none to
-reserve: set `DROPSITE_CONCURRENCY` lower, or ask for a higher quota.
+reserve: ask for a higher quota first, or set `DROPSITE_CONCURRENCY=none` and
+let the account's quota be the bound.
 
 ## Settings
 
@@ -105,7 +107,9 @@ plan restores service.
 2. Destroy the stacks:
    `pnpm exec cdk destroy --all -c appsDomain=$DROPSITE_APPS_DOMAIN -c apiHost=$DROPSITE_API_HOST -c budgetEmail=$DROPSITE_BUDGET_EMAIL`.
    Lambda@Edge replicas take a few hours to go: if deleting its function
-   fails, run the command again later.
+   fails, run the command again later. If the `Dns` stack fails to delete,
+   remove the certificate's `_...` `CNAME` left in the zone, in the Route 53
+   console, and run it again.
 3. Empty and delete the bucket, which the stacks leave behind:
    `aws s3 rb s3://<bucket> --force`.
 4. Delete the parameters:

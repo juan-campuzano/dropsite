@@ -8,6 +8,7 @@
 import { App } from "aws-cdk-lib";
 import { DnsStack } from "../lib/dns-stack.js";
 import { DropsiteStack } from "../lib/dropsite-stack.js";
+import { parseConcurrency } from "../lib/settings.js";
 
 const app = new App();
 
@@ -29,7 +30,7 @@ new DropsiteStack(app, "Dropsite", {
   appsDomain,
   apiHost: setting("apiHost"),
   budgetEmail: setting("budgetEmail"),
-  concurrency: Number(app.node.tryGetContext("concurrency") ?? 10),
+  concurrency: parseConcurrency(app.node.tryGetContext("concurrency")),
   settings: JSON.parse(
     (app.node.tryGetContext("settings") as string | undefined) ?? "{}",
   ) as Record<string, string>,

@@ -37,8 +37,11 @@ export interface DropsiteStackProps extends StackProps {
   appsDomain: string;
   apiHost: string;
   budgetEmail: string;
-  /** Most API instances at once; it bounds the cost of abuse. */
-  concurrency: number;
+  /**
+   * Most API instances at once; it bounds the cost of abuse. Undefined leaves
+   * the account's own quota as the bound.
+   */
+  concurrency: number | undefined;
   /** Other `DROPSITE_*` settings of the API, such as `DROPSITE_SIGNUP`. */
   settings?: Record<string, string>;
   zone: route53.IHostedZone;
