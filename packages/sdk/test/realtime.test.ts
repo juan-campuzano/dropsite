@@ -53,6 +53,7 @@ const json = (body: unknown, status = 200) =>
 function page(options: { refuse?: boolean } = {}) {
   FakeSocket.all = [];
   const reads: string[] = [];
+  let tickets = 0;
   const sleeps: number[] = [];
   let version = 0;
   let release: (() => void) | undefined;
@@ -71,6 +72,7 @@ function page(options: { refuse?: boolean } = {}) {
           user: null,
         });
       if (input.endsWith("/realtime/tickets")) {
+        tickets++;
         if (options.refuse)
           return json({ error: { code: "site_access_denied" } }, 403);
         const { subscriptions } = JSON.parse(String(init!.body));
@@ -96,7 +98,13 @@ function page(options: { refuse?: boolean } = {}) {
       return json({ id, data: { n } });
     }) as typeof fetch,
   });
-  return { sdk, reads, sleeps, release: () => release!() };
+  return {
+    sdk,
+    reads,
+    sleeps,
+    tickets: () => tickets,
+    release: () => release!(),
+  };
 }
 
 const socket = async (index: number) => {
@@ -158,12 +166,16 @@ describe("realtime connection", () => {
     first.close();
     const second = await socket(1);
     await vi.waitFor(() => expect(reconnected).toBe(1));
-    expect(p.sleeps).toEqual([1000]);
+    // A second and a bit: the wait is spread at random.
+    expect(p.sleeps).toHaveLength(1);
+    expect(p.sleeps[0]).toBeGreaterThanOrEqual(1000);
+    expect(p.sleeps[0]).toBeLessThanOrEqual(1500);
     second.data("/ds/c/control", { type: "resubscribe" });
     await socket(2);
     await vi.waitFor(() => expect(reconnected).toBe(2));
-    // At once: the server asked for it.
-    expect(p.sleeps).toEqual([1000]);
+    // Soon: the server asked for it.
+    expect(p.sleeps).toHaveLength(2);
+    expect(p.sleeps[1]).toBeLessThanOrEqual(2000);
     expect(second.closed).toBe(true);
   });
 
@@ -174,5 +186,25 @@ describe("realtime connection", () => {
     await vi.waitFor(() => expect(errors).toHaveLength(1));
     expect(errors[0]).toMatchObject({ code: "site_access_denied" });
     expect(FakeSocket.all).toHaveLength(0);
+  });
+
+  test("data tickets are asked for after the control topic is heard", async () => {
+    const p = page();
+    p.sdk.db.collection("votes").subscribe({});
+    const s = await socket(0);
+    const types = s.sent.map((m) => m.channel ?? m.type);
+    expect(types.slice(0, 2)).toEqual(["connection_init", "/ds/c/control"]);
+    expect(p.tickets()).toBe(2);
+  });
+
+  test("a page over its subscription limit is told, and keeps the rest", async () => {
+    const p = page();
+    const errors: unknown[] = [];
+    for (let i = 0; i < 60; i++)
+      p.sdk.db
+        .collection(`c${i}`)
+        .subscribe({ onError: (e) => errors.push(e) });
+    await vi.waitFor(() => expect(errors).toHaveLength(11));
+    expect(errors[0]).toMatchObject({ code: "too_many_subscriptions" });
   });
 });

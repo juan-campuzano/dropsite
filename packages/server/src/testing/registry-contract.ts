@@ -937,17 +937,34 @@ export function describeRegistryContract(
       });
     });
 
-    test("the realtime epoch of a site starts at 0 and only rises", async () => {
+    test("the realtime epoch rises exactly when someone may lose access", async () => {
       const claimed = await registry.claimSite(
         "epoch-site",
         ana.id,
         claimOpts(),
       );
       if (claimed.kind !== "created") throw new Error(claimed.kind);
+      const { id } = claimed.site;
       expect(claimed.site.realtimeEpoch).toBe(0);
-      expect(await registry.bumpRealtimeEpoch(claimed.site.id)).toBe(1);
-      expect(await registry.bumpRealtimeEpoch(claimed.site.id)).toBe(2);
-      expect((await registry.getSite("epoch-site"))?.realtimeEpoch).toBe(2);
+      const epoch = async () =>
+        (await registry.getSite("epoch-site"))!.realtimeEpoch;
+
+      await registry.setSiteVisibility("epoch-site", "public");
+      expect(await epoch()).toBe(0);
+      await registry.setSiteVisibility("epoch-site", "private");
+      expect(await epoch()).toBe(1);
+
+      await registry.addInvite(id, "ben@example.com", { now: T0, max: 5 });
+      await registry.removeInvite(id, "ben@example.com");
+      expect(await epoch()).toBe(2);
+      expect(await registry.removeInvite(id, "ben@example.com")).toBe(false);
+      expect(await epoch()).toBe(2);
+
+      await registry.grantConsent(ben.id, id, { now: T0 });
+      await registry.revokeConsent(ben.id, id);
+      expect(await epoch()).toBe(3);
+      expect(await registry.revokeConsent(ben.id, id)).toBe(false);
+      expect(await epoch()).toBe(3);
     });
   });
 }

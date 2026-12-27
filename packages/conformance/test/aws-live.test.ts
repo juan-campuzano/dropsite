@@ -26,6 +26,7 @@ import {
 import { edgeGet } from "../src/edge.js";
 import { signInToSite, signUp, siteOrigin } from "../src/people.js";
 import { describeProfile } from "../src/profiles.js";
+import { publish, subscriber } from "../src/realtime.js";
 import { edgeSettled } from "../src/transport.js";
 
 /** Set by deploy/aws/conformance.sh from the stack's outputs. */
@@ -283,6 +284,31 @@ describeProfile("live", "AWS", () => {
       expect(reads.length).toBeGreaterThan(1);
       expect(reads.at(-1)!).toBeGreaterThan(reads[0]!);
       expect(events(body).at(-1)!.event).toBe("done");
+    },
+  );
+
+  test.runIf(onAws)(
+    "M4-RT-013 AppSync delivers collection events and channel messages",
+    async () => {
+      const ana = await signUp("Ana");
+      const site = uniqueName("live");
+      await deploySite(ana, site, { "index.html": "rt" }, {});
+      const listening = await subscriber(site, ana.token, [
+        { kind: "collection", name: "notes" },
+        { kind: "channel", name: "room" },
+      ]);
+      const created = await api(
+        "POST",
+        `/sites/${site}/collections/notes/documents`,
+        { token: ana.token, body: { data: { n: 1 } } },
+      );
+      expect(created.status).toBe(201);
+      expect((await publish(site, ana.token, "room", "hi")).status).toBe(202);
+      await listening.until((e) => e.id === created.body.id);
+      await listening.until(
+        (e) => e.data === "hi" && e.from.id === ana.id && e.from.name === "Ana",
+      );
+      listening.close();
     },
   );
 });

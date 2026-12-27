@@ -77,3 +77,4 @@ which has not run yet.
 | V9  | The model answers in `us-east-1` with the function's role, and reports usage             | Use its inference profile                                                         |
 | V10 | A browser subscribes to AppSync Events with a ticket and receives a publish from the API | Serve realtime with API Gateway WebSocket                                         |
 | V11 | A 50 MiB zip with 2,000 files finalizes within the 60 second timeout                     | Lower the archive limit on AWS                                                    |
+| V12 | AppSync takes a ticket of 20 subscriptions, a few KiB, as its authorization token        | Ask one ticket per subscription                                                   |

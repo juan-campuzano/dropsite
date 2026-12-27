@@ -178,6 +178,39 @@ describe("the synthesized template", () => {
     ).toThrow("not its ARN");
   }, 120_000);
 
+  test("M4-RT-012 only the API function's role may publish events", () => {
+    type Statement = { Action: unknown };
+    const publishers = Object.values(
+      template.findResources("AWS::IAM::Policy"),
+    ).flatMap((policy) => {
+      const { PolicyDocument, Roles } = (
+        policy as {
+          Properties: {
+            PolicyDocument: { Statement: Statement[] };
+            Roles: { Ref: string }[];
+          };
+        }
+      ).Properties;
+      return PolicyDocument.Statement.some((s) =>
+        JSON.stringify(s.Action).includes("appsync:"),
+      )
+        ? Roles.map((role) => role.Ref)
+        : [];
+    });
+    expect(publishers).toHaveLength(1);
+    expect(publishers[0]).toMatch(/^ApiServiceRole/);
+    template.hasResourceProperties("AWS::AppSync::Api", {
+      EventConfig: Match.objectLike({
+        DefaultPublishAuthModes: [{ AuthType: "AWS_IAM" }],
+        DefaultSubscribeAuthModes: [{ AuthType: "AWS_LAMBDA" }],
+        ConnectionAuthModes: [{ AuthType: "AWS_LAMBDA" }],
+      }),
+    });
+    template.hasResourceProperties("AWS::AppSync::ChannelNamespace", {
+      Name: "ds",
+    });
+  });
+
   test("two distributions, the functions and their store, the API and the schedule", () => {
     template.resourceCountIs("AWS::CloudFront::Distribution", 2);
     template.resourceCountIs("AWS::CloudFront::Function", 3);

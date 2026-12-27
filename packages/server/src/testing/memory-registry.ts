@@ -76,6 +76,10 @@ export function createMemoryRegistry(): Registry {
   let nextKey = 1;
   let nextSeq = 1;
 
+  const endSubscriptions = (siteId: string) => {
+    const site = sites.find((s) => s.id === siteId);
+    if (site) site.realtimeEpoch++;
+  };
   const liveSite = (name: string) =>
     sites.find((s) => s.name === name && s.deletedAt === null);
   const siteById = (id: string) =>
@@ -253,6 +257,7 @@ export function createMemoryRegistry(): Registry {
       const site = liveSite(name);
       if (!site) return null;
       site.visibility = visibility;
+      if (visibility !== "public") site.realtimeEpoch++;
       return publicSite(site);
     },
 
@@ -318,6 +323,7 @@ export function createMemoryRegistry(): Registry {
       const index = list.findIndex((i) => i.email === email);
       if (index < 0) return false;
       list.splice(index, 1);
+      endSubscriptions(siteId);
       return true;
     },
 
@@ -363,6 +369,7 @@ export function createMemoryRegistry(): Registry {
       const index = list.findIndex((c) => c.siteId === siteId);
       if (index < 0) return false;
       list.splice(index, 1);
+      endSubscriptions(siteId);
       return true;
     },
 
@@ -446,11 +453,6 @@ export function createMemoryRegistry(): Registry {
         userId: code.decision.userId,
         clientName: code.clientName,
       };
-    },
-
-    async bumpRealtimeEpoch(siteId) {
-      const site = sites.find((s) => s.id === siteId);
-      return site ? ++site.realtimeEpoch : 0;
     },
 
     async setSiteAi(name, ai) {

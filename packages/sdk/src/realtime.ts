@@ -38,13 +38,35 @@ export interface ConnectionEnvironment {
 const PROTOCOL = "aws-appsync-event-ws";
 /** Subscriptions one ticket may hold. */
 const PER_TICKET = 20;
+/** Topics one socket may hold, besides the control topic. */
+const MAX_TOPICS = 99;
 const FIRST_DELAY_MS = 1000;
 const MAX_DELAY_MS = 30_000;
+/** How long a new socket may take to be acknowledged. */
+const ACK_TIMEOUT_MS = 15_000;
+/** Pages told to subscribe again spread over this long. */
+const RESUBSCRIBE_SPREAD_MS = 2000;
 
 interface Entry extends Subscription {
   listeners: Set<Listener>;
   /** Ids of its subscriptions on the current socket; null before asking. */
   ids: string[] | null;
+  /** Ids awaiting `subscribe_success`. */
+  pending: number;
+  /** Set when it was live and the connection was lost: events were missed. */
+  missed: boolean;
+}
+
+/** A collection has a topic for shared documents and one for owned ones. */
+const topicsOf = (kind: SubscriptionKind) => (kind === "collection" ? 2 : 1);
+
+/** One listener's failure must not keep an event from the others. */
+function call(handler: () => void): void {
+  try {
+    handler();
+  } catch (error) {
+    console.warn("dropsite: a realtime handler failed", error);
+  }
 }
 
 const base64url = (text: string) =>
@@ -68,18 +90,17 @@ export function createConnection(env: ConnectionEnvironment) {
   let connecting = false;
   let socket: WebSocket | null = null;
   let ready: { url: string; host: string } | null = null;
-  let control = "";
+  /**
+   * Set once the control topic is subscribed. Data tickets are asked for only
+   * then, so a change of topics after them cannot go unheard.
+   */
+  let controlled = false;
   let delay = FIRST_DELAY_MS;
-  /** Ids awaiting `subscribe_success`. */
-  const waiting = new Set<string>();
-  /** Set after a connection that had subscribed is lost. */
-  let missed = false;
-  let subscribed = false;
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   let nextId = 0;
 
   function report(entry: Entry, error: DropsiteError): void {
-    for (const listener of entry.listeners) listener.failed(error);
+    for (const listener of entry.listeners) call(() => listener.failed(error));
   }
 
   /** Forgets the socket and what was subscribed on it. */
@@ -90,29 +111,36 @@ export function createConnection(env: ConnectionEnvironment) {
     socket = null;
     ready = null;
     connecting = false;
+    controlled = false;
     owners.clear();
-    waiting.clear();
-    for (const entry of entries.values()) entry.ids = null;
-    if (subscribed) missed = true;
-    subscribed = false;
+    for (const entry of entries.values()) {
+      if (entry.ids !== null && entry.pending === 0) entry.missed = true;
+      entry.ids = null;
+      entry.pending = 0;
+    }
     old?.close();
   }
 
   function close(): void {
     entries.clear();
     drop();
-    missed = false;
     delay = FIRST_DELAY_MS;
   }
 
-  /** Connects again, after a wait that doubles from 1 to 30 seconds. */
-  async function retry(now = false): Promise<void> {
+  /**
+   * Connects again: after a wait that doubles from 1 to 30 seconds, or soon
+   * when the server asked for it. Both are spread at random, so that a site's
+   * pages do not all come back at once.
+   */
+  async function retry(asked = false): Promise<void> {
     drop();
     if (entries.size === 0) return;
     const mine = generation;
     connecting = true;
-    if (!now) {
-      await env.sleep(delay);
+    if (asked) {
+      await env.sleep(Math.random() * RESUBSCRIBE_SPREAD_MS);
+    } else {
+      await env.sleep(delay * (1 + Math.random() / 2));
       delay = Math.min(delay * 2, MAX_DELAY_MS);
     }
     if (mine !== generation) return;
@@ -130,8 +158,10 @@ export function createConnection(env: ConnectionEnvironment) {
   ): void {
     const id = `s${++nextId}`;
     owners.set(id, entry);
-    waiting.add(id);
-    entry?.ids!.push(id);
+    if (entry) {
+      entry.ids!.push(id);
+      entry.pending++;
+    }
     send({
       type: "subscribe",
       id,
@@ -164,6 +194,7 @@ export function createConnection(env: ConnectionEnvironment) {
 
   /** Adds subscriptions to an open connection. */
   async function join(list: Entry[]): Promise<void> {
+    if (list.length === 0) return;
     const mine = generation;
     const { host } = ready!;
     for (const entry of list) entry.ids = [];
@@ -197,10 +228,10 @@ export function createConnection(env: ConnectionEnvironment) {
     }
     connecting = true;
     const mine = generation;
-    const first = list.slice(0, PER_TICKET);
+    // This first ticket only opens the socket and its control topic.
     let ticket: Ticket;
     try {
-      ticket = await env.ticket(wanted(first));
+      ticket = await env.ticket(wanted(list.slice(0, 1)));
     } catch (error) {
       if (mine !== generation) return;
       connecting = false;
@@ -209,7 +240,7 @@ export function createConnection(env: ConnectionEnvironment) {
       return;
     }
     if (mine !== generation) return;
-    control = ticket.control;
+    let controlId = "";
     let timeout = 0;
     const current = new WebSocketClass(ticket.url, [
       PROTOCOL,
@@ -219,6 +250,7 @@ export function createConnection(env: ConnectionEnvironment) {
     const lost = () => {
       if (mine === generation) void retry();
     };
+    watchdog = setTimeout(lost, ACK_TIMEOUT_MS);
     /** The server sends `ka`; silence means the connection is gone. */
     const watch = () => {
       clearTimeout(watchdog);
@@ -234,6 +266,7 @@ export function createConnection(env: ConnectionEnvironment) {
         id?: string;
         event?: string | string[];
         connectionTimeoutMs?: number;
+        errors?: Array<{ errorType?: string }>;
       };
       switch (data.type) {
         case "connection_ack": {
@@ -241,24 +274,39 @@ export function createConnection(env: ConnectionEnvironment) {
           ready = { url: ticket.url, host: ticket.host };
           timeout = data.connectionTimeoutMs ?? 0;
           watch();
-          subscribe(control, null, ticket.host, ticket.ticket);
-          open(ticket, ticket.host, first);
-          const rest = [...entries.values()].filter((e) => e.ids === null);
-          if (rest.length) void join(rest);
+          controlId = `s${nextId + 1}`;
+          subscribe(ticket.control, null, ticket.host, ticket.ticket);
           return;
         }
-        case "subscribe_success":
-          waiting.delete(data.id!);
-          if (waiting.size > 0) return;
-          delay = FIRST_DELAY_MS;
-          subscribed = true;
-          if (!missed) return;
-          missed = false;
-          for (const entry of entries.values())
-            for (const listener of entry.listeners) listener.reconnected();
+        case "subscribe_success": {
+          if (data.id === controlId) {
+            controlled = true;
+            void join([...entries.values()].filter((e) => e.ids === null));
+            return;
+          }
+          const entry = owners.get(data.id!);
+          if (!entry || --entry.pending > 0) return;
+          if ([...entries.values()].every((e) => e.ids && e.pending === 0))
+            delay = FIRST_DELAY_MS;
+          if (!entry.missed) return;
+          entry.missed = false;
+          for (const listener of entry.listeners)
+            call(() => listener.reconnected());
           return;
-        case "subscribe_error":
+        }
+        case "subscribe_error": {
+          const entry = owners.get(data.id!);
+          // Asking again cannot help a socket that is full.
+          if (entry && data.errors?.[0]?.errorType === "LimitExceededException")
+            return refuse(
+              [entry],
+              new DropsiteError(
+                "too_many_subscriptions",
+                "This page holds too many subscriptions.",
+              ),
+            );
           return lost();
+        }
         case "data": {
           const entry = owners.get(data.id!);
           if (entry === undefined) return;
@@ -267,7 +315,8 @@ export function createConnection(env: ConnectionEnvironment) {
             if (entry === null) {
               if (event.type === "resubscribe") void retry(true);
             } else {
-              for (const listener of entry.listeners) listener.event(event);
+              for (const listener of entry.listeners)
+                call(() => listener.event(event));
             }
           }
         }
@@ -281,13 +330,35 @@ export function createConnection(env: ConnectionEnvironment) {
       const key = `${subscription.kind}:${subscription.name}`;
       let entry = entries.get(key);
       if (!entry) {
-        entry = { ...subscription, listeners: new Set(), ids: null };
+        let held = topicsOf(subscription.kind);
+        for (const other of entries.values()) held += topicsOf(other.kind);
+        if (held > MAX_TOPICS) {
+          queueMicrotask(() =>
+            call(() =>
+              listener.failed(
+                new DropsiteError(
+                  "too_many_subscriptions",
+                  "This page holds too many subscriptions.",
+                ),
+              ),
+            ),
+          );
+          return () => {};
+        }
+        entry = {
+          ...subscription,
+          listeners: new Set(),
+          ids: null,
+          pending: 0,
+          missed: false,
+        };
         entries.set(key, entry);
         const added = entry;
         // After this tick, so that subscriptions made together share a ticket.
         queueMicrotask(() => {
           if (entries.get(key) !== added || added.ids !== null) return;
-          if (ready) void join([added]);
+          // Before the control topic is heard, its success joins everyone.
+          if (controlled) void join([added]);
           else void connect();
         });
       }
@@ -299,7 +370,6 @@ export function createConnection(env: ConnectionEnvironment) {
         entries.delete(key);
         for (const id of current.ids ?? []) {
           owners.delete(id);
-          waiting.delete(id);
           send({ type: "unsubscribe", id });
         }
         if (entries.size === 0) close();

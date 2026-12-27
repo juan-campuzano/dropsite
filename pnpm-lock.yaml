@@ -151,6 +151,16 @@ importers:
       '@dropsite/server':
         specifier: workspace:*
         version: link:../../server
+      aws4fetch:
+        specifier: ^1.0.20
+        version: 1.0.20
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/adapters/realtime-ws:
     dependencies:
@@ -318,6 +328,9 @@ importers:
       '@dropsite/adapter-db-postgres':
         specifier: workspace:*
         version: link:../adapters/db-postgres
+      '@dropsite/adapter-realtime-appsync':
+        specifier: workspace:*
+        version: link:../adapters/realtime-appsync
       '@dropsite/adapter-storage-s3':
         specifier: workspace:*
         version: link:../adapters/storage-s3
@@ -1136,6 +1149,9 @@ packages:
     resolution: {integrity: sha512-3L3p2C0FC62rejd9jbJpPaUVxzrSMzCfDdCpNVe7JmNnxWfNfX+lwca9YIqEH7CJJaXXUnBmpvx6GHxM6QxDrQ==}
     engines: {node: '>= 22.0.0'}
     hasBin: true
+
+  aws4fetch@1.0.20:
+    resolution: {integrity: sha512-/djoAN709iY65ETD6LKCtyyEI04XIBP5xVvfmNxsEP0uJB5tyaGBztSryRr4HqMStr9R06PisQE7m9zDTXKu6g==}
 
   balanced-match@1.0.2:
     resolution: {integrity: sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==}
@@ -2670,6 +2686,8 @@ snapshots:
       constructs: 10.8.1
 
   aws-cdk@2.1152.0: {}
+
+  aws4fetch@1.0.20: {}
 
   balanced-match@1.0.2: {}
 

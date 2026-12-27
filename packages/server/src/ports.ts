@@ -323,7 +323,9 @@ export interface DeviceCodeRecord {
 }
 
 export interface RegistryMilestone2 {
-  /** Sets a site's visibility. Returns null when the site does not exist. */
+  /** Sets a site's visibility. Returns null when the site does not exist.
+   * Any visibility but `public` also raises the realtime epoch.
+   */
   setSiteVisibility(
     name: SiteName,
     visibility: Visibility,
@@ -360,6 +362,7 @@ export interface RegistryMilestone2 {
     email: string,
     opts: { now: Date; max: number },
   ): Promise<AddInviteResult>;
+  /** Removing one also raises the site's realtime epoch, atomically. */
   removeInvite(siteId: SiteId, email: string): Promise<boolean>;
   listInvites(siteId: SiteId): Promise<Invite[]>;
   isInvited(siteId: SiteId, email: string): Promise<boolean>;
@@ -372,6 +375,7 @@ export interface RegistryMilestone2 {
   ): Promise<void>;
   hasConsent(userId: string, siteId: SiteId): Promise<boolean>;
   listConsents(userId: string): Promise<Consent[]>;
+  /** Revoking one also raises the site's realtime epoch, atomically. */
   revokeConsent(userId: string, siteId: SiteId): Promise<boolean>;
 
   // Site sign-in authorization codes.
@@ -649,8 +653,6 @@ export type AiReservation =
 /** AI token accounting and the site's AI switch (spec/milestone-4/ai.md). */
 export interface RegistryMilestone4 {
   /** Returns the site after the change, or null when it does not exist. */
-  /** Raises the realtime epoch of a site; returns the new one. */
-  bumpRealtimeEpoch(siteId: SiteId): Promise<number>;
   setSiteAi(name: SiteName, ai: boolean): Promise<SiteRecord | null>;
   /**
    * Adds `tokens` to both the user's and the instance's count for the day, or

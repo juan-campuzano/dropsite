@@ -6,7 +6,7 @@
  */
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
-import type { Realtime } from "@dropsite/server";
+import type { Realtime, TicketClaims } from "@dropsite/server";
 import { WebSocketServer, type WebSocket } from "ws";
 
 export const REALTIME_PATH = "/v1/realtime";
@@ -15,15 +15,20 @@ const PROTOCOL = "aws-appsync-event-ws";
 const MAX_MESSAGE_BYTES = 32 * 1024;
 const MAX_SUBSCRIPTIONS = 100;
 /** A client that reads this far behind is dropped. */
-const MAX_BUFFERED_BYTES = 1024 * 1024;
+const MAX_BUFFERED_BYTES = 256 * 1024;
+/** Sockets one user, and everyone together, may hold open. */
+const MAX_SOCKETS_PER_USER = 20;
+const MAX_SOCKETS = 5000;
+/** Messages one socket may send in a minute; each may cost a signature check. */
+const MAX_MESSAGES_PER_MINUTE = 600;
 const KEEP_ALIVE_MS = 60_000;
 const ID_PATTERN = /^[a-zA-Z0-9_+-]{1,128}$/;
 
 export interface RealtimeWsOptions {
   /** The API's origin, such as `https://api.example.com`. */
   apiOrigin: string;
-  /** The topics a ticket opens, or null when it is not valid now. */
-  verify(ticket: unknown): string[] | null;
+  /** What a ticket opens and for whom, or null when it is not valid now. */
+  verify(ticket: unknown): Pick<TicketClaims, "topics" | "user"> | null;
   keepAliveMs?: number;
 }
 
@@ -34,9 +39,12 @@ export interface RealtimeWs extends Realtime {
 }
 
 interface Client {
+  user: string;
   /** The topic of each subscription id. */
   subscriptions: Map<string, string>;
   alive: boolean;
+  /** Messages received since the last keep-alive round. */
+  messages: number;
 }
 
 type Message = Record<string, unknown>;
@@ -69,8 +77,9 @@ export function createRealtimeWsAdapter(
 ): RealtimeWs {
   const origin = new URL(options.apiOrigin);
   const clients = new Map<WebSocket, Client>();
-  /** Who is subscribed to each topic, by socket, then by subscription id. */
-  const topics = new Map<string, Map<WebSocket, Set<string>>>();
+  /** Who is subscribed to each topic: one subscription id per socket. */
+  const topics = new Map<string, Map<WebSocket, string>>();
+  const sockets = new Map<string, number>();
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: MAX_MESSAGE_BYTES,
@@ -92,9 +101,7 @@ export function createRealtimeWsAdapter(
     if (topic === undefined) return false;
     client.subscriptions.delete(id);
     const subscribers = topics.get(topic)!;
-    const ids = subscribers.get(socket)!;
-    ids.delete(id);
-    if (ids.size === 0) subscribers.delete(socket);
+    subscribers.delete(socket);
     if (subscribers.size === 0) topics.delete(topic);
     return true;
   }
@@ -115,18 +122,17 @@ export function createRealtimeWsAdapter(
     const allowed = options.verify(
       isObject(authorization) ? authorization.Authorization : undefined,
     );
-    if (typeof channel !== "string" || !allowed?.includes(channel))
+    if (typeof channel !== "string" || !allowed?.topics.includes(channel))
       return fail("UnauthorizedException", "The ticket does not open this.");
-    if (client.subscriptions.has(id))
-      return fail("DuplicatedOperationException", "That id is subscribed.");
+    // One subscription per topic, so a message is sent to a socket once.
+    if (client.subscriptions.has(id) || topics.get(channel)?.has(socket))
+      return fail("DuplicatedOperationException", "Already subscribed.");
     if (client.subscriptions.size >= MAX_SUBSCRIPTIONS)
       return fail("LimitExceededException", "Too many subscriptions.");
     client.subscriptions.set(id, channel);
     let subscribers = topics.get(channel);
     if (!subscribers) topics.set(channel, (subscribers = new Map()));
-    let ids = subscribers.get(socket);
-    if (!ids) subscribers.set(socket, (ids = new Set()));
-    ids.add(id);
+    subscribers.set(socket, id);
     send(socket, { type: "subscribe_success", id });
   }
 
@@ -175,22 +181,40 @@ export function createRealtimeWsAdapter(
     }
   }
 
-  wss.on("connection", (socket: WebSocket) => {
-    const client: Client = { subscriptions: new Map(), alive: true };
+  function accept(socket: WebSocket, user: string) {
+    const client: Client = {
+      user,
+      subscriptions: new Map(),
+      alive: true,
+      messages: 0,
+    };
     clients.set(socket, client);
+    sockets.set(user, (sockets.get(user) ?? 0) + 1);
     // A bad frame or an oversized one: `ws` closes the socket itself.
     socket.on("error", () => {});
     socket.on("pong", () => (client.alive = true));
-    socket.on("message", (data) => receive(socket, client, String(data)));
+    socket.on("message", (data) => {
+      if (++client.messages > MAX_MESSAGES_PER_MINUTE)
+        return socket.terminate();
+      receive(socket, client, String(data));
+    });
     socket.on("close", () => {
       for (const id of [...client.subscriptions.keys()])
         unsubscribe(socket, client, id);
       clients.delete(socket);
+      const left = sockets.get(client.user)! - 1;
+      if (left > 0) sockets.set(client.user, left);
+      else sockets.delete(client.user);
     });
-  });
+  }
 
+  let rounds = 0;
   const keepAlive = setInterval(() => {
+    const interval = options.keepAliveMs ?? KEEP_ALIVE_MS;
+    const newMinute =
+      ++rounds % Math.max(1, Math.round(60_000 / interval)) === 0;
     for (const [socket, client] of clients) {
+      if (newMinute) client.messages = 0;
       if (!client.alive) {
         socket.terminate();
         continue;
@@ -210,11 +234,14 @@ export function createRealtimeWsAdapter(
       .split(",")
       .map((p) => p.trim());
     if (!protocols.includes(PROTOCOL)) return refuse(socket, "400 Bad Request");
-    if (!options.verify(connectionTicket(protocols)))
-      return refuse(socket, "401 Unauthorized");
-    wss.handleUpgrade(request, socket, head, (ws) =>
-      wss.emit("connection", ws, request),
-    );
+    const claims = options.verify(connectionTicket(protocols));
+    if (!claims) return refuse(socket, "401 Unauthorized");
+    if (
+      clients.size >= MAX_SOCKETS ||
+      (sockets.get(claims.user) ?? 0) >= MAX_SOCKETS_PER_USER
+    )
+      return refuse(socket, "429 Too Many Requests");
+    wss.handleUpgrade(request, socket, head, (ws) => accept(ws, claims.user));
   }
 
   return {
@@ -226,8 +253,8 @@ export function createRealtimeWsAdapter(
       const subscribers = topics.get(topic);
       if (!subscribers) return;
       const data = JSON.stringify(event);
-      for (const [socket, ids] of subscribers)
-        for (const id of ids) send(socket, { type: "data", id, event: data });
+      for (const [socket, id] of subscribers)
+        send(socket, { type: "data", id, event: data });
     },
     attach(server) {
       server.on("upgrade", upgrade);

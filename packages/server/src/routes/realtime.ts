@@ -3,6 +3,7 @@
  * Both need a signed-in caller, also on public sites.
  */
 import type { Context } from "hono";
+import { siteAccess } from "../access.js";
 import type { ApiApp, AppEnv } from "../app.js";
 import { readJsonBody } from "../body.js";
 import type { Config } from "../config.js";
@@ -106,7 +107,20 @@ export function realtimeRoutes(api: ApiApp, deps: RealtimeDependencies): void {
     c: Context<AppEnv>,
   ): Promise<SiteCaller & { user: User }> {
     const resolved = await resolveSiteCaller(c, deps, { write: true });
-    return { ...resolved, user: resolved.user! };
+    const user = resolved.user!;
+    // The topics come from the site as just read. Access is checked again
+    // after that read, so that someone removed meanwhile is never handed the
+    // topics their removal created.
+    if (
+      c.get("token").kind === "site" &&
+      (await siteAccess(deps.registry, resolved.site, user)) !== "allowed"
+    ) {
+      throw new ApiError(
+        "site_access_denied",
+        "You no longer have access to this site. Sign in to it again.",
+      );
+    }
+    return { ...resolved, user };
   }
 
   api.post("/sites/:site/realtime/tickets", async (c) => {
@@ -131,6 +145,7 @@ export function realtimeRoutes(api: ApiApp, deps: RealtimeDependencies): void {
     const exp = Math.floor(clock().getTime() / 1000) + TICKET_SECONDS;
     const ticket = tickets.sign({
       topics: [control, ...subscriptions.flatMap((s) => s.topics)],
+      user: user.id,
       exp,
     });
     return c.json(

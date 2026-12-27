@@ -120,7 +120,8 @@ describeProfile("default", "realtime", () => {
       events: ['"x"'],
       authorization: { Authorization: issued.ticket },
     });
-    expect((await open.reply("d")).type).toBe("error");
+    // realtime-ws answers `error`, AppSync `publish_error`.
+    expect((await open.reply("d")).type).toMatch(/error$/);
     expect(open.messages.filter((m) => m.type === "data")).toEqual([]);
     open.close();
   });

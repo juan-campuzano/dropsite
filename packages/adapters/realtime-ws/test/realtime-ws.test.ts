@@ -8,10 +8,10 @@ let server: Server;
 let realtime: RealtimeWs;
 let url: string;
 
-/** A ticket `ok:<topic>,<topic>` opens those topics. */
+/** A ticket `ok:<topic>,<topic>` opens those topics, for the user `u`. */
 const verify = (ticket: unknown) =>
   typeof ticket === "string" && ticket.startsWith("ok:")
-    ? ticket.slice(3).split(",")
+    ? { topics: ticket.slice(3).split(","), user: "u" }
     : null;
 
 beforeAll(async () => {
@@ -81,19 +81,19 @@ test("a subscriber gets the events of its topics until it unsubscribes", async (
   const client = await connect(ticket);
   client.send({ type: "connection_init" });
   expect((await client.next()).type).toBe("connection_ack");
-  client.send(subscribe("1", "/ds/a", ticket));
-  expect(await client.next()).toEqual({ type: "subscribe_success", id: "1" });
+  client.send(subscribe("s1", "/ds/a", ticket));
+  expect(await client.next()).toEqual({ type: "subscribe_success", id: "s1" });
   await realtime.publish("/ds/b", { not: "mine" });
   await realtime.publish("/ds/a", { n: 1 });
   expect(await client.next()).toEqual({
     type: "data",
-    id: "1",
+    id: "s1",
     event: '{"n":1}',
   });
-  client.send({ type: "unsubscribe", id: "1" });
+  client.send({ type: "unsubscribe", id: "s1" });
   expect((await client.next()).type).toBe("unsubscribe_success");
   await realtime.publish("/ds/a", { n: 2 });
-  client.send({ type: "unsubscribe", id: "1" });
+  client.send({ type: "unsubscribe", id: "s1" });
   expect((await client.next()).type).toBe("unsubscribe_error");
   await new Promise((r) => setTimeout(r, 120));
   expect(client.keepAlives()).toBeGreaterThan(0);
@@ -118,4 +118,17 @@ test("another topic, a bad ticket and publishing are refused", async () => {
   client.send("not an object");
   expect((await client.next()).type).toBe("error");
   client.socket.close();
+});
+
+test("a topic is subscribed once a socket, and a user's sockets are capped", async () => {
+  const client = await connect("ok:/ds/a");
+  client.send(subscribe("1", "/ds/a", "ok:/ds/a"));
+  expect((await client.next()).type).toBe("subscribe_success");
+  client.send(subscribe("2", "/ds/a", "ok:/ds/a"));
+  expect((await client.next()).type).toBe("subscribe_error");
+  const more = [];
+  for (let i = 0; i < 25; i++)
+    more.push(await connect("ok:/ds/a").catch(() => null));
+  expect(more.filter(Boolean).length).toBeLessThanOrEqual(19);
+  for (const other of [client, ...more]) other?.socket.close();
 });

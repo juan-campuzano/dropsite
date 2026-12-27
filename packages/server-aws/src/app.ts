@@ -8,6 +8,7 @@ import {
   createBetterAuthAdapter,
   createSmtpMailer,
 } from "@dropsite/adapter-auth-better-auth";
+import { createRealtimeAppsyncAdapter } from "@dropsite/adapter-realtime-appsync";
 import {
   createPool,
   createPostgresDatabase,
@@ -29,6 +30,7 @@ import {
   type AI,
   type Config,
   type Logger,
+  type Realtime,
 } from "@dropsite/server";
 import { required, type Env } from "./settings.js";
 
@@ -53,6 +55,23 @@ function aiAdapter(config: Config): AI | undefined {
       `DROPSITE_AI_PROVIDER=${config.ai.provider} is for Docker. Use bedrock here.`,
     );
   return createAiBedrockAdapter({ model: config.ai.model });
+}
+
+/** The stack's AppSync Events API, reached with the function's role. */
+function realtimeAdapter(env: Env): Realtime | undefined {
+  const httpDomain = env.DROPSITE_APPSYNC_HTTP_DOMAIN?.trim();
+  if (!httpDomain) return undefined;
+  const region = required(env, "AWS_REGION");
+  return createRealtimeAppsyncAdapter({
+    httpDomain,
+    realtimeDomain: required(env, "DROPSITE_APPSYNC_REALTIME_DOMAIN"),
+    region,
+    credentials: () => ({
+      accessKeyId: required(env, "AWS_ACCESS_KEY_ID"),
+      secretAccessKey: required(env, "AWS_SECRET_ACCESS_KEY"),
+      sessionToken: env.AWS_SESSION_TOKEN,
+    }),
+  });
 }
 
 export interface AwsApp {
@@ -107,6 +126,7 @@ export function createAwsApp(options: AwsAppOptions): AwsApp {
     storage,
     siteLock: lock.run,
     ai: aiAdapter(config),
+    realtime: realtimeAdapter(options.env),
     sdkScript: options.sdkScript,
     logger,
     // `GET /healthz` must leave a suspended database asleep.
