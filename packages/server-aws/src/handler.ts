@@ -4,10 +4,12 @@
  */
 import { readFile } from "node:fs/promises";
 import { SSMClient } from "@aws-sdk/client-ssm";
+import { createJsonLogger } from "@dropsite/server";
 import type { Hono } from "hono";
 import { streamHandle } from "hono/aws-lambda";
 import { createAwsApp, type AwsApp } from "./app.js";
 import { awsStores } from "./aws-stores.js";
+import { lazyApp } from "./start.js";
 import { withSecrets } from "./settings.js";
 
 async function start(): Promise<AwsApp> {
@@ -20,17 +22,10 @@ async function start(): Promise<AwsApp> {
   return createAwsApp({ env, ...awsStores(env), sdkScript });
 }
 
-let started: Promise<AwsApp> | undefined;
-
-/** Built on the first request and kept; a failed start is tried again. */
-const app = () =>
-  (started ??= start().catch((error: unknown) => {
-    started = undefined;
-    throw error;
-  }));
+const lambda = lazyApp(start, createJsonLogger());
 
 export const handler = streamHandle({
-  fetch: async (request: Request) => (await app()).fetch(request),
+  fetch: lambda.fetch,
 } as unknown as Hono);
 
-export const maintenance = async () => (await app()).maintenance();
+export const maintenance = async () => (await lambda.app()).maintenance();
