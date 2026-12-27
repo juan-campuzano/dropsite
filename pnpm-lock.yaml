@@ -237,6 +237,49 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
 
+  packages/server-aws:
+    dependencies:
+      '@aws-sdk/client-cloudfront-keyvaluestore':
+        specifier: ^3.1197.0
+        version: 3.1197.0
+      '@aws-sdk/client-s3':
+        specifier: ^3.1197.0
+        version: 3.1197.0
+      '@aws-sdk/client-ssm':
+        specifier: ^3.1197.0
+        version: 3.1197.0
+      '@dropsite/adapter-auth-better-auth':
+        specifier: workspace:*
+        version: link:../adapters/auth-better-auth
+      '@dropsite/adapter-db-postgres':
+        specifier: workspace:*
+        version: link:../adapters/db-postgres
+      '@dropsite/adapter-storage-s3':
+        specifier: workspace:*
+        version: link:../adapters/storage-s3
+      '@dropsite/server':
+        specifier: workspace:*
+        version: link:../server
+      '@dropsite/server-node':
+        specifier: workspace:*
+        version: link:../server-node
+      hono:
+        specifier: ^4.13.28
+        version: 4.13.28
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      tsx:
+        specifier: ^4.23.16
+        version: 4.23.16
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
+
   packages/server-node:
     dependencies:
       '@dropsite/adapter-auth-better-auth':
@@ -289,6 +332,10 @@ packages:
 
   '@aws-sdk/client-s3@3.1197.0':
     resolution: {integrity: sha512-xnWa0OaopKKAbVJ/d8sMuFCbMNhnqq5+IHnDBtUhwLFPg/vc/oFX/ubaVeAyYynQfqwQ24L/Rh+bQzBe96/5Rw==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-ssm@3.1197.0':
+    resolution: {integrity: sha512-VLqve8TE3NOOIwSuLwkbPpOHGdwgBNC+9aKzTeFYrrsGAxTrtlNUL9wVlphuB3zTN4G+O4EnCYa7BB8vZGARgA==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/core@3.982.2':
@@ -1749,6 +1796,17 @@ snapshots:
       '@aws-sdk/credential-provider-node': 3.973.2
       '@aws-sdk/middleware-sdk-s3': 3.972.99
       '@aws-sdk/signature-v4-multi-region': 3.996.53
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.43.3
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.21.0
+      tslib: 2.9.1
+
+  '@aws-sdk/client-ssm@3.1197.0':
+    dependencies:
+      '@aws-sdk/core': 3.982.2
+      '@aws-sdk/credential-provider-node': 3.973.2
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.43.3
       '@smithy/fetch-http-handler': 5.8.1

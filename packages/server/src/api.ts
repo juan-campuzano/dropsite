@@ -42,6 +42,11 @@ export interface ApiDependencies {
   logger?: Logger;
   /** Current time. Tests pass a controllable clock. */
   clock?: () => Date;
+  /**
+   * Whether `/healthz` checks the database. A database that suspends when
+   * idle must not be woken by an uptime monitor.
+   */
+  databaseHealthChecks?: boolean;
   /** Checks for `/healthz` beyond the registry's `ping`. */
   extraHealthChecks?: HealthCheck[];
 }
@@ -57,9 +62,13 @@ export function createApi(deps: ApiDependencies): ApiApp {
     config: deps.config,
     logger,
     healthChecks: [
-      () => deps.registry.ping(),
-      () => deps.auth.ping(),
-      () => deps.database.ping(),
+      ...(deps.databaseHealthChecks === false
+        ? []
+        : [
+            () => deps.registry.ping(),
+            () => deps.auth.ping(),
+            () => deps.database.ping(),
+          ]),
       ...(deps.extraHealthChecks ?? []),
     ],
     platform: (app) => {
