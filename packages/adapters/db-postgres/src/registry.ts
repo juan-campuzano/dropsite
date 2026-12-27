@@ -16,6 +16,7 @@ import {
   type SiteRecord,
 } from "@dropsite/server";
 import { MIGRATIONS } from "./migrations.js";
+import { createPool } from "./pool.js";
 
 export interface PostgresRegistryOptions {
   /** A `postgres://` connection string. Ignored when `pool` is given. */
@@ -141,7 +142,7 @@ export function createPostgresRegistry(
   const ownsPool = options.pool === undefined;
   const pool =
     options.pool ??
-    new pg.Pool({
+    createPool({
       connectionString: options.connectionString,
       ...options.poolConfig,
     });

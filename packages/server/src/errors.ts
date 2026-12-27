@@ -76,6 +76,18 @@ export interface ErrorBody {
   };
 }
 
+/**
+ * Thrown by an adapter when something it depends on cannot be used now, such
+ * as a database that refuses connections. The API answers `503
+ * service_unavailable` without the cause's details.
+ */
+export class DependencyUnavailableError extends Error {
+  constructor(cause?: unknown) {
+    super("A dependency is unavailable.", { cause });
+    this.name = "DependencyUnavailableError";
+  }
+}
+
 /** Thrown by route handlers and middleware; turned into an error response. */
 export class ApiError extends Error {
   readonly code: ErrorCode;
