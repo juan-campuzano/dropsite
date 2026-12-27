@@ -20,21 +20,46 @@ const CONNECTION_ERROR_CODES = new Set([
 ]);
 
 /**
- * Whether a failure to connect means the database cannot be used now:
- * connection errors, and the SQLSTATE classes 08 (connection), 53
- * (insufficient resources, which Neon answers when the compute allowance is
- * used up) and 57 (operator intervention). A wrong password or a missing
- * database is a configuration error and stays as it is.
+ * Whether a failure means the database cannot be used now: connection errors,
+ * the SQLSTATE classes 08 (connection) and 53 (insufficient resources, which
+ * Neon answers when the compute allowance is used up), and 57P (shutting
+ * down or not accepting connections; not 57014, a cancelled query). A wrong
+ * password or a missing database is a configuration error and stays as it is.
  */
 export function isUnavailable(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const code = (error as { code?: unknown }).code;
   if (typeof code === "string") {
-    return CONNECTION_ERROR_CODES.has(code) || /^(08|53|57)/.test(code);
+    return CONNECTION_ERROR_CODES.has(code) || /^(08|53|57P)/.test(code);
   }
   return /timeout exceeded when trying to connect|connection terminated/i.test(
     error.message,
   );
+}
+
+const asUnavailable = <T>(error: T): T | DependencyUnavailableError =>
+  isUnavailable(error) ? new DependencyUnavailableError(error) : error;
+
+/**
+ * Behind a transaction pooler the client connects to the pooler, and a
+ * database that is down only shows on the first query. So query failures are
+ * translated too.
+ */
+function translateQueryErrors(client: pg.PoolClient): void {
+  const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+  client.query = ((...args: unknown[]) => {
+    const callback = args.at(-1);
+    if (typeof callback === "function") {
+      args[args.length - 1] = (error: unknown, result: unknown) =>
+        callback(error ? asUnavailable(error) : error, result);
+      return query(...args);
+    }
+    const result = query(...args);
+    if (!(result instanceof Promise)) return result;
+    return result.catch((error: unknown) => {
+      throw asUnavailable(error);
+    });
+  }) as pg.PoolClient["query"];
 }
 
 type ConnectCallback = (
@@ -49,7 +74,7 @@ type ConnectCallback = (
  * frozen between requests (spec/milestone-3/api.md#connections). Timers do not
  * run while frozen, so idleness is measured with the wall clock at checkout,
  * and a connection idle for longer than `maxIdleMs` is replaced. A connection
- * that cannot be opened because the database is unavailable throws
+ * or a query that fails because the database is unavailable throws
  * `DependencyUnavailableError`, which the API answers with `503`.
  */
 class ResilientPool extends pg.Pool {
@@ -61,6 +86,7 @@ class ResilientPool extends pg.Pool {
     super(config);
     this.#maxIdleMs = maxIdleMs ?? DEFAULT_MAX_IDLE_MS;
     this.#clock = clock ?? Date.now;
+    this.on("connect", translateQueryErrors);
     this.on("release", (_error, client) => {
       this.#idleSince.set(client, this.#clock());
     });

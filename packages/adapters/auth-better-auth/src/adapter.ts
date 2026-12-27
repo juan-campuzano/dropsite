@@ -218,7 +218,11 @@ export function createBetterAuthAdapter(
     async getSessionUser(request) {
       const session = await auth.api
         .getSession({ headers: request.headers })
-        .catch(() => null);
+        .catch(async () => {
+          // A database that is down must not look like a signed-out visitor.
+          await pool.query("SELECT 1");
+          return null;
+        });
       return session?.user ? toUser(session.user as StoredUser) : null;
     },
 

@@ -215,6 +215,23 @@ if (url) {
       await client.query("ROLLBACK");
     });
 
+    test("M3-API-003 a role that already has more rights is refused", async () => {
+      const role = "dropsite_test_toomuch";
+      await admin(
+        `DO $$ BEGIN CREATE ROLE ${role} LOGIN BYPASSRLS; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$`,
+        `ALTER ROLE ${role} BYPASSRLS`,
+        `GRANT ${role} TO ${OWNER} WITH ADMIN OPTION`,
+      );
+      await expect(
+        setupAppRole({
+          connectionString: as(url, OWNER, OWNER_PASSWORD),
+          password: APP_PASSWORD,
+          role,
+          schema,
+        }),
+      ).rejects.toThrow(/more rights/);
+    });
+
     test("setting it up again is safe", async () => {
       await setupAppRole({
         connectionString: as(url, OWNER, OWNER_PASSWORD),
@@ -276,6 +293,34 @@ if (url) {
 }
 
 describe.skipIf(!url || !poolerUrl)("behind a transaction pooler", () => {
+  test("M3-API-007 a database that stops accepting behind the pooler answers unavailable on the query", async () => {
+    const role = "dropsite_test_refused";
+    await admin(
+      `DO $$ BEGIN CREATE ROLE ${role} LOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$`,
+      `ALTER ROLE ${role} PASSWORD '${APP_PASSWORD}' CONNECTION LIMIT -1`,
+    );
+    const pool = createPool({
+      connectionString: as(poolerUrl!, role, APP_PASSWORD),
+    });
+    pools.push(pool);
+    await pool.query("SELECT 1");
+    // The pooler keeps taking clients, and its next login to the server fails.
+    await admin(
+      `ALTER ROLE ${role} CONNECTION LIMIT 0`,
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '${role}'`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect(pool.query("SELECT 1")).rejects.toBeInstanceOf(
+      DependencyUnavailableError,
+    );
+    const client = await pool.connect();
+    await expect(client.query("SELECT 1")).rejects.toBeInstanceOf(
+      DependencyUnavailableError,
+    );
+    client.release(true);
+    await admin(`ALTER ROLE ${role} CONNECTION LIMIT -1`);
+  });
+
   test("M3-API-006 two sites in turn on one server connection stay apart", async () => {
     const name = `m3_pooler_${randomBytes(6).toString("hex")}`;
     await admin(`CREATE DATABASE ${name} OWNER ${OWNER}`);
