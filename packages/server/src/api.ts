@@ -7,6 +7,7 @@ import type {
   AI,
   Auth,
   Database,
+  Realtime,
   Registry,
   SiteLock,
   SiteStorage,
@@ -15,7 +16,9 @@ import { platformRoutes } from "./routes/platform.js";
 import { createKeyedMutex } from "./mutex.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { accessRoutes } from "./routes/access.js";
+import { createPublisher } from "./realtime.js";
 import { aiRoutes } from "./routes/ai.js";
+import { realtimeRoutes } from "./routes/realtime.js";
 import { deployRoutes } from "./routes/deploys.js";
 import { documentRoutes } from "./routes/documents.js";
 import { fileRoutes } from "./routes/files.js";
@@ -39,6 +42,11 @@ export interface ApiDependencies {
    * operations answer `503 ai_not_configured`.
    */
   ai?: AI;
+  /**
+   * Live updates (milestone 4). Without it, or with `config.realtime` off,
+   * tickets and publishing answer `503 realtime_unavailable`.
+   */
+  realtime?: Realtime;
   /**
    * Serializes changes to one site. The default holds within this process;
    * deployments with several instances pass a shared one.
@@ -65,6 +73,12 @@ export function createApi(deps: ApiDependencies): ApiApp {
   const siteLock = deps.siteLock ?? createKeyedMutex();
   const rateLimits = createRateLimiter(deps.registry, deps.config, clock);
   const siteAuth = createSiteAuth(deps.config);
+  const realtime = deps.config.realtime ? deps.realtime : undefined;
+  const publisher = createPublisher({
+    realtime,
+    registry: deps.registry,
+    logger,
+  });
   return createApp({
     config: deps.config,
     logger,
@@ -130,6 +144,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
         logger,
         siteLock,
         rateLimits,
+        publisher,
       };
       siteRoutes(api, routeDeps);
       deployRoutes(api, routeDeps);
@@ -137,6 +152,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
       documentRoutes(api, routeDeps);
       fileRoutes(api, routeDeps);
       aiRoutes(api, { ...routeDeps, ai: deps.ai });
+      realtimeRoutes(api, { ...routeDeps, realtime });
     },
   });
 }

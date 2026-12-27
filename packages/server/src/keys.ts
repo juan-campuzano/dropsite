@@ -9,6 +9,7 @@ export type KeyPurpose =
   | "dropsite site session v1"
   | "dropsite site token v1"
   | "dropsite auth cookie v1"
+  | "dropsite realtime ticket v1"
   | "dropsite platform session v1";
 
 /** A 32-byte key for `purpose`, derived with HKDF-SHA256. */

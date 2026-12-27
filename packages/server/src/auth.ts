@@ -8,23 +8,24 @@ import { ACCOUNT_TOKEN_PATTERN, hashToken } from "./tokens.js";
 
 /**
  * Operations a site token may call (spec/milestone-2/tokens-and-cli-login.md
- * and spec/milestone-4/ai.md): `GET /me`, and the data, files and AI
+ * and spec/milestone-4/): `GET /me`, and the data, files, AI and realtime
  * operations of the token's own site. Returns the path's site name for one of
  * those, `""` for `/me`, or null when site tokens are not allowed.
  */
 export function siteTokenTarget(method: string, path: string): string | null {
   if (path === "/v1/me" || path === "/v1/me/")
     return method === "GET" || method === "HEAD" ? "" : null;
-  const match = /^\/v1\/sites\/([^/]+)\/(collections|files|ai)(?:\/|$)/.exec(
-    path,
-  );
+  const match =
+    /^\/v1\/sites\/([^/]+)\/(collections|files|ai|realtime|channels)(?:\/|$)/.exec(
+      path,
+    );
   return match ? decodeURIComponent(match[1]!) : null;
 }
 
 function tokenNotAllowed(): ApiError {
   return new ApiError(
     "token_not_allowed",
-    "A site token can only call GET /me and the data, files and AI operations of its own site.",
+    "A site token can only call GET /me and the data, files, AI and realtime operations of its own site.",
   );
 }
 

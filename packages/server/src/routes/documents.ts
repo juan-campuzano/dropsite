@@ -19,6 +19,12 @@ import type {
   User,
 } from "../ports.js";
 import type { RateLimiter } from "../rate-limit.js";
+import {
+  collectionTopic,
+  ownersTopic,
+  userTopic,
+  type Publisher,
+} from "../realtime.js";
 import { InvalidCursorError } from "../registry-errors.js";
 import { newId } from "../tokens.js";
 import { clientIp } from "./platform.js";
@@ -30,6 +36,7 @@ export interface DocumentDependencies {
   database: Database;
   clock: () => Date;
   rateLimits: RateLimiter;
+  publisher: Publisher;
 }
 
 /** Who is calling a site's data operations, and as what. */
@@ -134,7 +141,7 @@ function invalidDocument(reason: string): ApiError {
 
 /** `/sites/{site}/collections` and its documents (spec/milestone-2/data.md). */
 export function documentRoutes(api: ApiApp, deps: DocumentDependencies): void {
-  const { config, database, clock, rateLimits } = deps;
+  const { config, database, clock, rateLimits, publisher } = deps;
   const { limits } = config;
   const dataLimits = {
     maxBytes: limits.maxDocumentBytes,
@@ -150,6 +157,26 @@ export function documentRoutes(api: ApiApp, deps: DocumentDependencies): void {
     const user = caller.user!;
     await rateLimits.write(user.id, caller.site.id);
     return { ...caller, user };
+  }
+
+  /**
+   * Tells subscribers that a document changed. The event holds its id only,
+   * so who may read it is still decided by reading it. A failure is logged
+   * and the write stands.
+   */
+  async function announce(
+    type: "created" | "updated" | "deleted",
+    site: SiteRecord,
+    doc: DocumentRecord,
+  ): Promise<void> {
+    const topics =
+      doc.visibility === "site"
+        ? [collectionTopic(site, doc.collection)]
+        : [
+            userTopic(site, doc.collection, doc.ownerId),
+            ownersTopic(site, doc.collection),
+          ];
+    await publisher.publish(topics, { type, id: doc.id });
   }
 
   /** The document, or 404; then 403 unless the caller may change it. */
@@ -216,6 +243,7 @@ export function documentRoutes(api: ApiApp, deps: DocumentDependencies): void {
     });
     switch (result.kind) {
       case "created":
+        await announce("created", caller.site, result.document);
         return c.json(documentJson(result.document), 201);
       case "document_limit_reached":
         throw new ApiError(
@@ -333,6 +361,7 @@ export function documentRoutes(api: ApiApp, deps: DocumentDependencies): void {
     );
     switch (result.kind) {
       case "updated":
+        await announce("updated", caller.site, result.document);
         return c.json(documentJson(result.document), 200);
       case "not_found":
         throw documentNotFound();
@@ -349,9 +378,10 @@ export function documentRoutes(api: ApiApp, deps: DocumentDependencies): void {
     const caller = await writer(c);
     const collection = collectionOf(c);
     const id = c.req.param("documentId");
-    await changeable(caller, collection, id);
+    const doc = await changeable(caller, collection, id);
     if (!(await database.deleteDocument(caller.scope, collection, id)))
       throw documentNotFound();
+    await announce("deleted", caller.site, doc);
     return c.body(null, 204);
   });
 }

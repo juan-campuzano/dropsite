@@ -4,6 +4,7 @@ import type { Config } from "../config.js";
 import { ApiError } from "../errors.js";
 import type { Logger } from "../logger.js";
 import type { RateLimiter } from "../rate-limit.js";
+import type { Publisher } from "../realtime.js";
 import { isReservedName, isValidSiteName, siteUrl } from "../names.js";
 import type {
   Database,
@@ -16,6 +17,7 @@ import type {
 import { canPublish } from "./me.js";
 
 export interface SitesDependencies {
+  publisher: Publisher;
   config: Config;
   registry: Registry;
   database: Database;
@@ -295,6 +297,9 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     let updated = site;
     if (change.visibility !== undefined) {
       updated = await changeVisibility(site, change.visibility);
+      // Anything but opening to the public may take someone's access away.
+      // Asked again after a failure, this still ends the old subscriptions.
+      if (change.visibility !== "public") await deps.publisher.revoke(site.id);
       if (change.visibility !== site.visibility) {
         logger.info("site_visibility_changed", {
           site: site.name,

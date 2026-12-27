@@ -16,6 +16,7 @@
     "@dropsite/adapter-ai-openai-compatible": "workspace:*",
     "@dropsite/adapter-auth-better-auth": "workspace:*",
     "@dropsite/adapter-db-postgres": "workspace:*",
+    "@dropsite/adapter-realtime-ws": "workspace:*",
     "@dropsite/adapter-storage-fs": "workspace:*",
     "@dropsite/sdk": "workspace:*",
     "@dropsite/server": "workspace:*",

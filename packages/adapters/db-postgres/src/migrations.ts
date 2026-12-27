@@ -324,4 +324,11 @@ CREATE TABLE ai_instance_usage (
 );
 `,
   },
+  {
+    version: 7,
+    name: "realtime epoch",
+    sql: `
+ALTER TABLE sites ADD COLUMN realtime_epoch integer NOT NULL DEFAULT 0;
+`,
+  },
 ];

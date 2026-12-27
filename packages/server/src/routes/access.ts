@@ -6,9 +6,11 @@ import { ApiError } from "../errors.js";
 import { isValidSiteName } from "../names.js";
 import type { Registry } from "../ports.js";
 import type { RateLimiter } from "../rate-limit.js";
+import type { Publisher } from "../realtime.js";
 import { ownedSite } from "./sites.js";
 
 export interface AccessDependencies {
+  publisher: Publisher;
   config: Config;
   registry: Registry;
   clock: () => Date;
@@ -26,7 +28,7 @@ function invalidEmail(email: string): ApiError {
  * (spec/milestone-2/visibility-and-access.md).
  */
 export function accessRoutes(api: ApiApp, deps: AccessDependencies): void {
-  const { config, registry, clock, rateLimits } = deps;
+  const { config, registry, clock, rateLimits, publisher } = deps;
 
   api.get("/sites/:site/invites", async (c) => {
     const site = await ownedSite(
@@ -95,6 +97,7 @@ export function accessRoutes(api: ApiApp, deps: AccessDependencies): void {
         details: { email: email.slice(0, 254) },
       });
     }
+    await publisher.revoke(site.id);
     return c.body(null, 204);
   });
 
@@ -122,6 +125,7 @@ export function accessRoutes(api: ApiApp, deps: AccessDependencies): void {
         "You have not consented to that site.",
       );
     }
+    await publisher.revoke(site.id);
     return c.body(null, 204);
   });
 }

@@ -46,6 +46,7 @@ function publicSite(site: StoredSite): SiteRecord {
     liveDeployId: site.liveDeployId,
     lastDeployedAt: site.lastDeployedAt,
     ai: site.ai,
+    realtimeEpoch: site.realtimeEpoch,
   };
 }
 
@@ -167,6 +168,7 @@ export function createMemoryRegistry(): Registry {
         deletedAt: null,
         cooldownUntil: null,
         ai: false,
+        realtimeEpoch: 0,
       };
       sites.push(site);
       return { kind: "created", site: publicSite(site) };
@@ -444,6 +446,11 @@ export function createMemoryRegistry(): Registry {
         userId: code.decision.userId,
         clientName: code.clientName,
       };
+    },
+
+    async bumpRealtimeEpoch(siteId) {
+      const site = sites.find((s) => s.id === siteId);
+      return site ? ++site.realtimeEpoch : 0;
     },
 
     async setSiteAi(name, ai) {

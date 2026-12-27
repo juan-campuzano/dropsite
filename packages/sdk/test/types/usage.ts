@@ -6,6 +6,9 @@ import {
   db,
   DropsiteError,
   files,
+  realtime,
+  type Channel,
+  type ChannelMessage,
   type Collection,
   type Document,
   type DocumentList,
@@ -82,4 +85,24 @@ export async function everyAiMember(signal: AbortSignal): Promise<void> {
   console.log(text, finishReason, usage?.inputTokens, await stream.text());
   const today = await ai.usage();
   console.log(today.enabled, today.used, today.limit, today.resetsAt);
+}
+
+export async function everyRealtimeMember(): Promise<void> {
+  const stop: () => void = db.collection<Vote>("votes").subscribe({
+    onCreate: (vote) => console.log(vote.data.choice),
+    onUpdate: (vote) => console.log(vote.id),
+    onDelete: (id) => console.log(id),
+    onReconnect: () => console.log("again"),
+    onError: (error) => console.log(error),
+  });
+  const cursors: Channel<{ x: number }> = realtime.channel<{ x: number }>(
+    "cursors",
+  );
+  const leave: () => void = cursors.subscribe(
+    ({ data, from, at }: ChannelMessage<{ x: number }>) =>
+      console.log(cursors.name, data.x, from.id, from.name, at),
+  );
+  await cursors.publish({ x: 1 });
+  leave();
+  stop();
 }

@@ -936,5 +936,18 @@ export function describeRegistryContract(
         expect(await registry.getAiUsage(key)).toEqual({ user: 90, site: 180 });
       });
     });
+
+    test("the realtime epoch of a site starts at 0 and only rises", async () => {
+      const claimed = await registry.claimSite(
+        "epoch-site",
+        ana.id,
+        claimOpts(),
+      );
+      if (claimed.kind !== "created") throw new Error(claimed.kind);
+      expect(claimed.site.realtimeEpoch).toBe(0);
+      expect(await registry.bumpRealtimeEpoch(claimed.site.id)).toBe(1);
+      expect(await registry.bumpRealtimeEpoch(claimed.site.id)).toBe(2);
+      expect((await registry.getSite("epoch-site"))?.realtimeEpoch).toBe(2);
+    });
   });
 }
