@@ -5,8 +5,10 @@ publishing static sites on wildcard subdomains, with a tiny browser SDK that
 gives every site a database, file uploads, realtime channels, auth and an AI
 proxy, without each site running its own backend.
 
-> **Status:** early scaffold. Nothing here works yet; the layout and the API
-> contract are being laid down first.
+> **Status:** all four milestones of the [roadmap](docs/roadmap.md) are
+> implemented. The Docker setup is tested end to end in CI. The AWS adapter has
+> unit tests only and has not yet run on a real account
+> ([issue #18](https://github.com/juan-campuzano/dropsite/issues/18)).
 
 ## Inspiration
 
@@ -35,7 +37,7 @@ The product is a **stable contract** (SDK, HTTP API, CLI) described in
 The same contract can run on AWS, on a single VPS with Docker, and later on
 Cloudflare.
 
-## SDK at a glance (planned)
+## SDK at a glance
 
 ```js
 const votes = dropsite.db.collection("votes");
@@ -47,7 +49,7 @@ const reply = await dropsite.ai.chat([{ role: "user", content: "Hi!" }]);
 const me = await dropsite.auth.user();
 ```
 
-## CLI at a glance (planned)
+## CLI at a glance
 
 ```sh
 dropsite login          # device-code login, token stored in the OS keychain
@@ -69,7 +71,7 @@ packages/
   adapters/       storage-s3, storage-fs, db-postgrest, db-postgres, auth-better-auth,
                   realtime-appsync, realtime-ws, ai-bedrock, ai-openai-compatible
 apps/
-  mobile/         Flutter app: deploy a zip, deploy from GitHub, AI-generated site, manage sites
+  mobile/         Flutter app: manage sites and deploy a zip
 deploy/
   aws/            CDK: S3, CloudFront, Lambda, AppSync Events, Budgets
   docker/         Compose: Caddy with wildcard + server + Postgres

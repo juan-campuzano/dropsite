@@ -1,7 +1,8 @@
 # Milestone 4: AI, realtime and the mobile app
 
-Status: **draft for review**. Code for milestone 4 is written and tested
-against this specification once it is approved. See
+Status: **approved and implemented**. The AWS parts and the live criteria are
+not yet verified on real accounts
+([issue #18](https://github.com/juan-campuzano/dropsite/issues/18)). See
 [the roadmap](../../docs/roadmap.md) for scope and exit criteria.
 
 ## What milestone 4 delivers
