@@ -39,4 +39,23 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // CloudFront Functions: `handler` is the entry point, `require` and
+    // `Buffer` come from their runtime, and every `catch` must bind.
+    files: ["packages/edge/cloudfront/*.js"],
+    languageOptions: {
+      globals: { require: "readonly", Buffer: "readonly" },
+    },
+    rules: {
+      "@typescript-eslint/no-require-imports": "off",
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { varsIgnorePattern: "^handler$", caughtErrors: "none" },
+      ],
+    },
+  },
+  {
+    files: ["packages/edge/lambda-edge/*.mjs"],
+    languageOptions: { globals: { Buffer: "readonly" } },
+  },
 );
