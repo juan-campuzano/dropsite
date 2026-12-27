@@ -14,6 +14,7 @@ import {
 import type { EdgeStore, ObjectStore } from "@dropsite/adapter-storage-s3";
 import { generateAccessToken, hashToken, silentLogger } from "@dropsite/server";
 import { createAwsApp, withSecrets, type AwsApp } from "../src/index.js";
+import { lazyApp } from "../src/start.js";
 
 const url = process.env.DATABASE_URL_TEST;
 if (!url && process.env.CI) {
@@ -101,6 +102,24 @@ describe("settings", () => {
       DROPSITE_AUTH_SECRET: "s",
       OTHER: "1",
     });
+  });
+});
+
+describe("a start that fails", () => {
+  test("is answered 503, not success, and tried again", async () => {
+    let attempts = 0;
+    const lambda = lazyApp(async () => {
+      if (attempts++ === 0) throw new Error("DATABASE_URL is not set.");
+      return {
+        fetch: async () => new Response("ok"),
+      } as unknown as AwsApp;
+    }, silentLogger);
+    const failed = await lambda.fetch(forwarded("/v1/me"));
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({
+      error: { code: "service_unavailable" },
+    });
+    expect((await lambda.fetch(forwarded("/v1/me"))).status).toBe(200);
   });
 });
 
