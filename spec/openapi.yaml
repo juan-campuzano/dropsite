@@ -41,7 +41,9 @@ tags:
   - name: files
     description: User file uploads.
   - name: ai
-    description: AI proxy (milestone 4 draft).
+    description: AI proxy (milestone 4).
+  - name: realtime
+    description: Realtime tickets and channel messages (milestone 4).
 security:
   - bearerAuth: []
 paths:
@@ -173,7 +175,7 @@ paths:
     patch:
       tags: [access]
       operationId: updateSite
-      summary: Change a site's visibility.
+      summary: Change a site's visibility or, from milestone 4, its AI switch.
       x-dropsite-milestone: 2
       requestBody:
         required: true
@@ -303,6 +305,43 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DeployCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /sites/{site}/deploys/archive:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+    post:
+      tags: [deploys]
+      operationId: createArchiveDeploy
+      summary: Start a deploy from one zip archive, unpacked by the server at finalize.
+      description: See spec/milestone-4/app.md.
+      x-dropsite-milestone: 4
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateArchiveDeployRequest"
+      responses:
+        "201":
+          description: A pending deploy with one upload.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchiveDeployCreated"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1057,17 +1096,174 @@ paths:
     post:
       tags: [ai]
       operationId: aiChat
-      summary: Streaming chat completion, subject to the caller's daily quota (milestone 4 draft).
+      summary: Streaming chat completion, counted against daily token quotas.
+      description: |
+        Needs a site token, or an account token of the site's owner. See
+        spec/milestone-4/ai.md.
       x-dropsite-milestone: 4
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiChatRequest"
       responses:
         "200":
-          description: Server-sent events stream.
+          description: |
+            Server-sent events: `delta` events, then one `done` or `error`.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
           content:
             text/event-stream:
               schema:
                 type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /sites/{site}/ai/usage:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+    get:
+      tags: [ai]
+      operationId: getAiUsage
+      summary: The caller's AI tokens used today on this site.
+      x-dropsite-milestone: 4
+      responses:
+        "200":
+          description: Today's usage.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiUsage"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /sites/{site}/realtime/tickets:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+    post:
+      tags: [realtime]
+      operationId: createRealtimeTicket
+      summary: Get a signed ticket to subscribe to collections and channels.
+      description: See spec/milestone-4/realtime.md.
+      x-dropsite-milestone: 4
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRealtimeTicketRequest"
+      responses:
+        "201":
+          description: The ticket and the topics it allows.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RealtimeTicket"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /sites/{site}/channels/{channel}/messages:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+      - name: channel
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/CollectionName"
+    post:
+      tags: [realtime]
+      operationId: publishChannelMessage
+      summary: Send a message to everyone subscribed to a channel of the site.
+      x-dropsite-milestone: 4
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishMessageRequest"
+      responses:
+        "202":
+          description: The message was accepted.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/app/token:
+    post:
+      tags: [auth]
+      operationId: exchangeAppCode
+      summary: Exchange a native app's authorization code (PKCE) for an app token.
+      description: See spec/milestone-4/app.md.
+      x-dropsite-milestone: 4
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppTokenRequest"
+      responses:
+        "200":
+          description: The app token.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppToken"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/RateLimited"
         default:
@@ -1329,6 +1525,9 @@ components:
           description: "`<scheme>://<name>.<apps-domain>[:<port>]/`, always ending with `/`."
         visibility:
           $ref: "#/components/schemas/Visibility"
+        ai:
+          type: boolean
+          description: Whether the site may use the AI proxy (milestone 4).
         ownerId:
           type: string
         createdAt:
@@ -1411,7 +1610,8 @@ components:
           description: Present once the deploy is finalized.
         fileCount:
           type: integer
-          minimum: 1
+          description: 0 only for a zip deploy that is not finalized (milestone 4).
+          minimum: 0
         totalBytes:
           type: integer
           minimum: 0
@@ -1497,11 +1697,14 @@ components:
           description: Whether the user may claim sites. Present for account tokens (milestone 2).
     UpdateSiteRequest:
       type: object
-      required: [visibility]
+      description: At least one property. `ai` is accepted from milestone 4.
+      minProperties: 1
       additionalProperties: false
       properties:
         visibility:
           $ref: "#/components/schemas/Visibility"
+        ai:
+          type: boolean
     Email:
       type: string
       description: Trimmed and lowercased by the server. One `@`, a domain with a dot, at most 254 characters.
@@ -1532,7 +1735,7 @@ components:
             $ref: "#/components/schemas/Invite"
     TokenKind:
       type: string
-      enum: [pat, cli]
+      enum: [pat, cli, app]
     Token:
       type: object
       required: [id, kind, label, createdAt, lastUsedAt, expiresAt]
@@ -1672,6 +1875,146 @@ components:
       type: string
       description: "`site`: everyone who can read the site's data. `owner`: the document's owner and the site owner."
       enum: [site, owner]
+    CreateArchiveDeployRequest:
+      type: object
+      required: [size, sha256]
+      additionalProperties: false
+      properties:
+        size:
+          type: integer
+          minimum: 1
+          description: Size of the zip, at most the deploy size limit.
+        sha256:
+          $ref: "#/components/schemas/Sha256"
+    ArchiveDeployCreated:
+      allOf:
+        - $ref: "#/components/schemas/Deploy"
+        - type: object
+          required: [upload, expiresAt]
+          properties:
+            upload:
+              $ref: "#/components/schemas/Upload"
+    AiChatRequest:
+      type: object
+      required: [messages]
+      additionalProperties: false
+      properties:
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [role, content]
+            additionalProperties: false
+            properties:
+              role:
+                type: string
+                enum: [system, user, assistant]
+              content:
+                type: string
+                minLength: 1
+        maxTokens:
+          type: integer
+          minimum: 1
+          maximum: 4096
+          default: 1024
+    AiUsage:
+      type: object
+      required: [enabled, used, limit, resetsAt]
+      properties:
+        enabled:
+          type: boolean
+        used:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        resetsAt:
+          type: string
+          format: date-time
+        siteUsed:
+          type: integer
+          minimum: 0
+          description: Only for the site's owner with an account token.
+    RealtimeSubscription:
+      type: object
+      required: [kind, name]
+      properties:
+        kind:
+          type: string
+          enum: [collection, channel]
+        name:
+          $ref: "#/components/schemas/CollectionName"
+    CreateRealtimeTicketRequest:
+      type: object
+      required: [subscriptions]
+      additionalProperties: false
+      properties:
+        subscriptions:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/RealtimeSubscription"
+    RealtimeTicket:
+      type: object
+      required: [url, host, ticket, expiresAt, control, subscriptions]
+      properties:
+        url:
+          type: string
+          format: uri
+        host:
+          type: string
+        ticket:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        control:
+          type: string
+        subscriptions:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/RealtimeSubscription"
+              - type: object
+                required: [topics]
+                properties:
+                  topics:
+                    type: array
+                    items:
+                      type: string
+    PublishMessageRequest:
+      type: object
+      required: [data]
+      additionalProperties: false
+      properties:
+        data:
+          description: Any JSON value, at most 8 KiB serialized.
+    AppTokenRequest:
+      type: object
+      required: [code, codeVerifier]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        codeVerifier:
+          type: string
+          minLength: 43
+          maxLength: 128
+    AppToken:
+      type: object
+      required: [token, tokenId, user]
+      properties:
+        token:
+          type: string
+          pattern: "^ds_app_[A-Za-z0-9_-]{43}$"
+        tokenId:
+          type: string
+        user:
+          $ref: "#/components/schemas/User"
     CreateDocumentRequest:
       type: object
       required: [data]

@@ -14,11 +14,9 @@ reuses the contract laid down by the previous ones instead of replacing it.
 | 1         | Deploy a folder to a subdomain, end to end, with Docker         | [spec/milestone-1](../spec/milestone-1/) |
 | 2         | Sign-in, private sites, and `db` + `files` + `auth` in the SDK  | [spec/milestone-2](../spec/milestone-2/) |
 | 3         | AWS adapter running the same contract on a real wildcard domain | [spec/milestone-3](../spec/milestone-3/) |
-| 4         | AI proxy, realtime channels and the mobile app                  | Not written yet                          |
+| 4         | AI proxy, realtime channels and the mobile app                  | [spec/milestone-4](../spec/milestone-4/) |
 
-The spec for a milestone is written and reviewed before its code starts. The spec
-for milestone 4 is intentionally left unwritten so it can absorb what the
-earlier milestones teach.
+The spec for a milestone is written and reviewed before its code starts.
 
 ## Cross-cutting decisions
 
@@ -151,15 +149,18 @@ created and managed from a phone.
 
 **In scope**
 
-- `ai.chat(messages)` with streaming, behind the proxy, with a daily token
-  quota per user and site. Adapters: `ai-bedrock` and `ai-openai-compatible`
+- `ai.chat(messages)` with streaming, behind the proxy, off until a site's
+  owner turns it on, with daily token quotas per user and site and for the
+  whole instance. Adapters: `ai-bedrock` and `ai-openai-compatible`
   (including Ollama for Docker).
 - `db.collection(...).subscribe(...)` and `realtime.channel(name)`. Adapters:
   `realtime-ws` (Docker) and `realtime-appsync` (AWS).
-- Flutter app using the Dart client generated from `spec/`: sign-in through the
-  system browser with PKCE, list and manage sites, deploy a zip (unpacked on
-  the server), share a site with a QR code. Deploying from a GitHub repository
-  and AI-generated sites follow if time allows, each with its own spec.
+- Flutter app using a Dart client for `spec/`: sign-in through the system
+  browser with PKCE, list and manage sites, deploy a zip (unpacked on the
+  server), share a site with a QR code.
+
+**Out of scope:** deploying from a GitHub repository, AI-generated sites,
+publishing the app to a store.
 
 **Exit criteria:** AI and realtime examples run on both Docker and AWS; quota
 limits are enforced and tested; the app deploys a zip and manages sites against
