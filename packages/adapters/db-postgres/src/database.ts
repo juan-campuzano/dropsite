@@ -12,6 +12,7 @@ import {
   type Page,
   type UpdateDocumentResult,
 } from "@dropsite/server";
+import { createPool } from "./pool.js";
 
 export interface PostgresDatabaseOptions {
   /** A `postgres://` connection string. Ignored when `pool` is given. */
@@ -88,7 +89,7 @@ export function createPostgresDatabase(
   const ownsPool = options.pool === undefined;
   const pool =
     options.pool ??
-    new pg.Pool({
+    createPool({
       connectionString: options.connectionString,
       ...options.poolConfig,
     });

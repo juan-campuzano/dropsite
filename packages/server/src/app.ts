@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Config } from "./config.js";
-import { ApiError } from "./errors.js";
+import { ApiError, DependencyUnavailableError } from "./errors.js";
 import { redactPath, silentLogger, type Logger } from "./logger.js";
 import type { User } from "./ports.js";
 
@@ -160,6 +160,20 @@ export function createApp(options: AppOptions): ApiApp {
 
   app.onError((err, c) => {
     if (err instanceof ApiError) return errorResponse(c, err);
+    if (err instanceof DependencyUnavailableError) {
+      logger.error("dependency_unavailable", {
+        requestId: c.get("requestId"),
+        message: err.cause instanceof Error ? err.cause.message : undefined,
+      });
+      return errorResponse(
+        c,
+        new ApiError(
+          "service_unavailable",
+          "The service is temporarily unavailable. Try again later.",
+          { headers: { "Retry-After": "60" } },
+        ),
+      );
+    }
     if (err instanceof HTTPException && err.status === 413) {
       return errorResponse(
         c,

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { createApp } from "../src/app.js";
 import { readJsonBody } from "../src/body.js";
-import { ApiError } from "../src/errors.js";
+import { ApiError, DependencyUnavailableError } from "../src/errors.js";
 import type { Logger } from "../src/logger.js";
 import { testConfig, type ErrorJson } from "./helpers.js";
 
@@ -37,6 +37,11 @@ function appWithTestRoutes(logger?: Logger) {
         throw new Error("database password is hunter2");
       });
       api.put("/uploads/:token", (c) => c.body(null, 204));
+      api.get("/down", () => {
+        throw new DependencyUnavailableError(
+          new Error("compute time quota exceeded"),
+        );
+      });
     },
   });
 }
@@ -215,4 +220,14 @@ describe("API skeleton", () => {
     expect(all).not.toMatch(/authorization/i);
     expect(all).toContain("/v1/uploads/[redacted]");
   });
+});
+
+test("M3-API-007 an unavailable dependency answers 503 without its details", async () => {
+  const logger = recordingLogger();
+  const res = await appWithTestRoutes(logger).request("/v1/down");
+  expect(res.status).toBe(503);
+  expect(res.headers.get("retry-after")).toBe("60");
+  const body = await expectErrorShape(res, "service_unavailable");
+  expect(body.error.message).not.toContain("quota");
+  expect(logger.lines.join()).toContain("dependency_unavailable");
 });

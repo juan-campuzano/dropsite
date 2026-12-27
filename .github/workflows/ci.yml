@@ -43,6 +43,7 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL_TEST: postgres://postgres:postgres@localhost:5432/dropsite_test
+      PGBOUNCER_URL: postgres://127.0.0.1:6432/dropsite_test
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -51,6 +52,16 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # A pooler like a managed database's, for M3-API-006: transaction mode,
+      # one server connection per user and database.
+      - name: Start PgBouncer
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q pgbouncer
+          sudo systemctl stop pgbouncer
+          printf '[databases]\n* = host=127.0.0.1 port=5432\n[pgbouncer]\nlisten_addr = 127.0.0.1\nlisten_port = 6432\nauth_type = scram-sha-256\nauth_file = /tmp/pgbouncer-users.txt\npool_mode = transaction\ndefault_pool_size = 1\nunix_socket_dir =\npidfile = /tmp/pgbouncer.pid\nlogfile = /tmp/pgbouncer.log\n' > /tmp/pgbouncer.ini
+          printf '"dropsite_app" "dropsite-test-app-password"\n"dropsite_test_refused" "dropsite-test-app-password"\n' > /tmp/pgbouncer-users.txt
+          pgbouncer -d /tmp/pgbouncer.ini
       - run: pnpm test
 
   dart:
