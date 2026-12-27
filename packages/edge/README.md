@@ -8,8 +8,23 @@ In the Docker setup the edge is Caddy, configured by
 [`deploy/docker/Caddyfile`](../../deploy/docker/Caddyfile) and
 [`caddy-entrypoint.sh`](../../deploy/docker/caddy-entrypoint.sh). It reads
 site files straight from the sites folder, so the API being down never takes
-sites down. `src/` holds the routing helpers the CloudFront Function will
-share in milestone 3.
+sites down.
+
+On AWS the edge is CloudFront
+([spec/milestone-3/edge.md](../../spec/milestone-3/edge.md)):
+
+| File                               | Runs as                                                      |
+| ---------------------------------- | ------------------------------------------------------------ |
+| `cloudfront/viewer-request.js`     | CloudFront Function, viewer request on `sites`               |
+| `cloudfront/viewer-response.js`    | CloudFront Function, viewer response on the default behavior |
+| `cloudfront/api-viewer-request.js` | CloudFront Function, viewer request on `api`                 |
+| `lambda-edge/not-found.mjs`        | Lambda@Edge, origin response (deployed via `handler.mjs`)    |
+
+The deploy replaces `__APPS_DOMAIN__` in the functions. The viewer request
+function sets `x-dropsite-host`, `x-dropsite-client-ip`,
+`x-dropsite-visibility` and `x-dropsite-path`, so the distribution's origin
+requests must forward them. `test/cloudfront.test.ts` runs all of them in
+Node (`M3-EDGE-001` to `006`).
 
 ## Tests
 

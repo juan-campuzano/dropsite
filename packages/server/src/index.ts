@@ -7,6 +7,7 @@ export * from "./body.js";
 export * from "./registry-errors.js";
 export * from "./tokens.js";
 export * from "./keys.js";
+export { PLATFORM_404_HTML } from "./pages.js";
 export { createApp, errorResponse, newRequestId } from "./app.js";
 export type { ApiApp, AppEnv, AppOptions, HealthCheck } from "./app.js";
 export { bearerAuth, unauthenticated } from "./auth.js";
