@@ -112,6 +112,41 @@ describe("the synthesized template", () => {
     });
   });
 
+  test("the API function alone may call the model, and streams are not compressed", () => {
+    const grants = Object.values(template.findResources("AWS::IAM::Policy"))
+      .flatMap(
+        (policy) =>
+          (
+            policy as {
+              Properties: {
+                PolicyDocument: {
+                  Statement: { Action: unknown; Resource: unknown }[];
+                };
+              };
+            }
+          ).Properties.PolicyDocument.Statement,
+      )
+      .filter((statement) => JSON.stringify(statement).includes("bedrock:"));
+    expect(grants).toHaveLength(1);
+    expect(grants[0]!.Action).toBe("bedrock:InvokeModelWithResponseStream");
+    expect(JSON.stringify(grants[0]!.Resource)).toContain(
+      ":bedrock:us-east-1::foundation-model/amazon.nova-micro-v1:0",
+    );
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Environment: {
+        Variables: Match.objectLike({
+          DROPSITE_AI_PROVIDER: "bedrock",
+          DROPSITE_AI_MODEL: "amazon.nova-micro-v1:0",
+        }),
+      },
+    });
+    template.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: {
+        DefaultCacheBehavior: Match.objectLike({ Compress: false }),
+      },
+    });
+  });
+
   test("two distributions, the functions and their store, the API and the schedule", () => {
     template.resourceCountIs("AWS::CloudFront::Distribution", 2);
     template.resourceCountIs("AWS::CloudFront::Function", 3);

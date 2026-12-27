@@ -27,6 +27,15 @@ import * as sns from "aws-cdk-lib/aws-sns";
 import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import type { Construct } from "constructs";
 
+/**
+ * AI settings unless the operator changes them. Each site's AI stays off until
+ * its owner turns it on.
+ */
+const AI_SETTINGS = {
+  DROPSITE_AI_PROVIDER: "bedrock",
+  DROPSITE_AI_MODEL: "amazon.nova-micro-v1:0",
+};
+
 /** Where the deploy and setup scripts keep the secrets. */
 export const SSM_PREFIX = "/dropsite";
 
@@ -52,6 +61,10 @@ export class DropsiteStack extends Stack {
   constructor(scope: Construct, id: string, props: DropsiteStackProps) {
     super(scope, id, props);
     const { appsDomain, apiHost, zone } = props;
+    const settings: Record<string, string> = {
+      ...AI_SETTINGS,
+      ...props.settings,
+    };
 
     // Proves to the API that a request came through CloudFront. The deploy
     // script passes it from SSM, so the template never holds it.
@@ -146,7 +159,7 @@ export class DropsiteStack extends Stack {
         timeout: Duration.seconds(60),
         logGroup: apiLogs,
         environment: {
-          ...props.settings,
+          ...settings,
           DROPSITE_API_ORIGIN: `https://${apiHost}`,
           DROPSITE_APPS_DOMAIN: appsDomain,
           DROPSITE_BUCKET: bucket.bucketName,
@@ -202,6 +215,14 @@ export class DropsiteStack extends Stack {
     const api = apiFunction("Api", "handler", {
       reservedConcurrentExecutions: props.concurrency,
     });
+    // Only the function that answers requests calls the model.
+    if (settings.DROPSITE_AI_PROVIDER === "bedrock")
+      api.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ["bedrock:InvokeModelWithResponseStream"],
+          resources: this.modelArns(settings.DROPSITE_AI_MODEL!),
+        }),
+      );
     const url = api.addFunctionUrl({
       authType: lambda.FunctionUrlAuthType.NONE,
       invokeMode: lambda.InvokeMode.RESPONSE_STREAM,
@@ -246,6 +267,8 @@ export class DropsiteStack extends Stack {
         cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
       responseHeadersPolicy: securityHeaders,
       viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+      // AI answers are streamed, and must reach the page piece by piece.
+      compress: false,
     };
 
     const sitesCertificate = new acm.Certificate(this, "SitesCertificate", {
@@ -396,5 +419,26 @@ export class DropsiteStack extends Stack {
     output("ApiFunctionName", api.functionName);
     output("ApiUrl", `https://${apiHost}`);
     output("SitesUrl", `https://<name>.${appsDomain}`);
+  }
+
+  /**
+   * What `model` needs a grant on: the model itself, or, for a
+   * cross-region inference profile such as `us.amazon.nova-micro-v1:0`, the
+   * profile and the model in the regions it routes to.
+   */
+  private modelArns(model: string): string[] {
+    if (model.startsWith("arn:")) return [model];
+    const foundation = (id: string, region: string) =>
+      `arn:${this.partition}:bedrock:${region}::foundation-model/${id}`;
+    const profile = /^(?:us|eu|apac|global)\.(.+)$/.exec(model);
+    if (!profile) return [foundation(model, this.region)];
+    return [
+      this.formatArn({
+        service: "bedrock",
+        resource: "inference-profile",
+        resourceName: model,
+      }),
+      foundation(profile[1]!, "*"),
+    ];
   }
 }

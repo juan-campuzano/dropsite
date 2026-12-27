@@ -87,6 +87,25 @@ export DROPSITE_SETTINGS='{"DROPSITE_SIGNUP":"closed"}'
 
 Without SMTP, verify emails and reset passwords with `./admin.sh`.
 
+### AI
+
+The API calls Amazon Bedrock with its own IAM role, so there is no key to
+keep. The model is Amazon Nova Micro, and each site's AI stays off until its
+owner runs `dropsite ai enable`. To use another model, or to turn AI off for
+the whole instance:
+
+```sh
+# Another model, here through a cross-region inference profile:
+export DROPSITE_SETTINGS='{"DROPSITE_AI_MODEL":"us.amazon.nova-micro-v1:0"}'
+# Or no AI at all:
+export DROPSITE_SETTINGS='{"DROPSITE_AI_PROVIDER":"none"}'
+```
+
+Bedrock is billed per token. Check the
+[official prices](https://aws.amazon.com/bedrock/pricing/) before turning AI
+on for a site; the daily token caps (`DROPSITE_AI_TOKENS_PER_DAY`) bound the
+cost, and the budget alarm includes it.
+
 ## Upgrade
 
 ```sh
