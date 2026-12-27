@@ -35,6 +35,9 @@ class DropsiteClient {
       return await http.Response.fromStream(await _http.send(request));
     } on http.ClientException catch (error) {
       throw DropsiteException('network_error', error.message);
+    } on Exception catch (error) {
+      // Such as a certificate the phone does not accept.
+      throw DropsiteException('network_error', 'Could not connect: $error');
     }
   }
 

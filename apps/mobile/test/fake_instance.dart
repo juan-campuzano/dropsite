@@ -26,6 +26,9 @@ class FakeInstance {
   /// Holds the upload's answer until completed.
   Completer<void>? holdUpload;
 
+  /// Holds the answer to deleting a site until completed.
+  Completer<void>? holdDelete;
+
   Map<String, Object?> addSite(
     String name, {
     String visibility = 'private',
@@ -81,6 +84,7 @@ class FakeInstance {
         final site = sites.firstWhere((s) => s['name'] == name);
         if (request.method == 'PATCH') site.addAll(body);
         if (request.method == 'DELETE') {
+          await holdDelete?.future;
           sites.remove(site);
           return http.Response('', 204);
         }

@@ -34,6 +34,7 @@ class _SiteScreenState extends State<SiteScreen> {
   /// Null when no deploy is running; 1 while the server unpacks.
   double? _upload;
   String? _deployError;
+  bool _deleting = false;
 
   DropsiteClient get _client => widget.session.client;
 
@@ -117,7 +118,7 @@ class _SiteScreenState extends State<SiteScreen> {
     try {
       zip = await widget.services.pickZip();
     } catch (error) {
-      setState(() => _deployError = describeError(error));
+      if (mounted) setState(() => _deployError = describeError(error));
       return;
     }
     if (zip == null || !mounted) return;
@@ -158,8 +159,14 @@ class _SiteScreenState extends State<SiteScreen> {
       return;
     }
     if (!mounted) return;
-    final navigator = Navigator.of(context);
-    if (await _run(() => _client.deleteSite(_site.name))) navigator.pop();
+    setState(() => _deleting = true);
+    final deleted = await _run(() => _client.deleteSite(_site.name));
+    if (!mounted) return;
+    setState(() => _deleting = false);
+    // Not if the person already went back: that would leave no screen.
+    if (deleted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      Navigator.pop(context);
+    }
   }
 
   Widget _heading(String text) => Padding(
@@ -305,7 +312,7 @@ class _SiteScreenState extends State<SiteScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: OutlinedButton.icon(
-              onPressed: _delete,
+              onPressed: _deleting ? null : _delete,
               icon: const Icon(Icons.delete_outline),
               label: const Text('Delete site'),
             ),

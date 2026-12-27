@@ -9,18 +9,9 @@ import { join, relative } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
 const MILESTONES = ["milestone-1", "milestone-2", "milestone-3", "milestone-4"];
-// Criteria whose test lands with a later issue. Empty this list as they land.
-// Each entry: an issue number and its criteria, built with `range`.
-const PENDING = new Map(
-  Object.entries({}).flatMap(([issue, list]) => list.map((id) => [id, issue])),
-);
-
-function range(area, from, to) {
-  return Array.from(
-    { length: to - from + 1 },
-    (_, i) => `${area}-${String(from + i).padStart(3, "0")}`,
-  );
-}
+// Criteria whose test lands with a later issue, as [id, "#issue"] pairs.
+// Empty this list as they land.
+const PENDING = new Map([]);
 
 const ids = MILESTONES.flatMap((m) =>
   [

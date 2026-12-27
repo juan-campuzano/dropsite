@@ -131,6 +131,22 @@ void main() {
     expect(find.text('No sites yet.'), findsOneWidget);
   });
 
+  testWidgets('going back while a site is deleted keeps the list', (
+    tester,
+  ) async {
+    final phone = await openSite(tester);
+    final hold = phone.instance.holdDelete = Completer<void>();
+    await tapAndSettle(tester, find.text('Delete site'));
+    await tapAndSettle(tester, find.widgetWithText(FilledButton, 'Delete'));
+
+    await tester.pageBack();
+    await tester.pump();
+    hold.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sites'), findsOneWidget);
+  });
+
   testWidgets('M4-APP-006 making a site public asks first', (tester) async {
     final phone = await openSite(tester);
 
