@@ -6,6 +6,7 @@ import {
   type SignedUpload,
   type SiteFile,
   type SiteId,
+  type SiteLock,
   type SiteStorage,
   type Visibility,
 } from "@dropsite/server";
@@ -31,9 +32,17 @@ export interface EdgeEntry {
 
 export interface EdgeSite {
   id: SiteId;
-  name: string;
   visibility: Visibility;
   liveDeployId: string | null;
+}
+
+export interface SyncSource {
+  /** Every live site's name, as the registry lists them. */
+  names: string[];
+  /** The site of a name now, or null. */
+  getSite(name: string): Promise<EdgeSite | null>;
+  /** The lock the API's instances share. */
+  lock: SiteLock;
 }
 
 export interface StorageS3Options {
@@ -46,10 +55,11 @@ export interface StorageS3Options {
 
 export interface StorageS3 extends SiteStorage {
   /**
-   * Rebuilds every entry and the session key from the registry's sites, and
-   * drops entries of sites that are gone (`dropsite-server sites sync`).
+   * Rebuilds every entry and the session key from the registry, and drops
+   * entries of sites that are gone (`dropsite-server sites sync`). It may run
+   * while the API serves: each site is read and written under its lock.
    */
-  sync(sites: EdgeSite[]): Promise<void>;
+  sync(source: SyncSource): Promise<void>;
   /** Resolves when the KeyValueStore answers. */
   ping(): Promise<void>;
 }
@@ -304,17 +314,20 @@ export function createStorageS3Adapter(options: StorageS3Options): StorageS3 {
     deleteFile: async (site, fileId) =>
       objects.delete([keys.file(site, fileId), keys.stagedFile(site, fileId)]),
 
-    async sync(sites) {
-      for (const site of sites)
-        await writeEntry(site.name, {
-          id: site.id,
-          v: site.liveDeployId,
-          pub: site.visibility === "public",
-        });
-      const names = new Set(sites.map((s) => s.name));
-      for (const key of await edge.keys())
-        if (key !== SESSION_KEY && !names.has(key)) await edge.delete(key);
+    async sync({ names, getSite, lock }) {
       await edge.put(SESSION_KEY, sessionKey);
+      const all = new Set([...names, ...(await edge.keys())]);
+      all.delete(SESSION_KEY);
+      for (const name of all)
+        await lock(name, async () => {
+          const site = await getSite(name);
+          if (!site) return edge.delete(name);
+          await writeEntry(name, {
+            id: site.id,
+            v: site.liveDeployId,
+            pub: site.visibility === "public",
+          });
+        });
     },
   };
 }

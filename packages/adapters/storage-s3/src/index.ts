@@ -4,6 +4,7 @@ export type {
   EdgeSite,
   StorageS3,
   StorageS3Options,
+  SyncSource,
 } from "./storage.js";
 export { servedHeaders } from "./content-types.js";
 export type {

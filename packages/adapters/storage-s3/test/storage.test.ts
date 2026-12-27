@@ -6,6 +6,7 @@ import {
   createStorageS3Adapter,
   objectPath,
   servedHeaders,
+  type EdgeSite,
   type EdgeStore,
   type ObjectStore,
   type PresignRequest,
@@ -214,27 +215,60 @@ describe("storage-s3", () => {
     );
   });
 
+  /** The registry's sites as `sync` reads them, with a lock that records. */
+  function source(sites: Record<string, EdgeSite>, names = Object.keys(sites)) {
+    const locked: string[] = [];
+    return {
+      names,
+      locked,
+      getSite: async (name: string) => sites[name] ?? null,
+      lock: async <T>(name: string, fn: () => Promise<T>) => {
+        locked.push(name);
+        return fn();
+      },
+    };
+  }
+
   test("M3-STORAGE-006 sync restores lost and stale entries and drops the others", async () => {
     edge.entries.set("my-site", '{"id":"old","v":"dep_0","pub":true}');
     edge.entries.set("gone-site", '{"id":"s","v":null,"pub":true}');
-    await storage.sync([
-      {
+    const registry = source({
+      "my-site": {
         id: "site_1",
-        name: "my-site",
         visibility: "signed-in",
         liveDeployId: "dep_1",
       },
-      {
-        id: "site_2",
-        name: "lost-site",
-        visibility: "public",
-        liveDeployId: null,
-      },
-    ]);
+      "lost-site": { id: "site_2", visibility: "public", liveDeployId: null },
+    });
+    await storage.sync(registry);
     expect(entry("my-site")).toEqual({ id: "site_1", v: "dep_1", pub: false });
     expect(entry("lost-site")).toEqual({ id: "site_2", v: null, pub: true });
     expect(edge.entries.has("gone-site")).toBe(false);
     expect(edge.entries.get(SESSION_KEY)).toBe("a2V5");
+    expect(registry.locked.sort()).toEqual([
+      "gone-site",
+      "lost-site",
+      "my-site",
+    ]);
+  });
+
+  test("sync reads each site as it is now, not as it was listed", async () => {
+    // Claimed after the names were listed, and deleted after them.
+    edge.entries.set("new-site", '{"id":"site_3","v":null,"pub":false}');
+    await storage.sync(
+      source(
+        {
+          "new-site": {
+            id: "site_3",
+            visibility: "private",
+            liveDeployId: null,
+          },
+        },
+        ["deleted-site"],
+      ),
+    );
+    expect(entry("new-site")).toEqual({ id: "site_3", v: null, pub: false });
+    expect(edge.entries.has("deleted-site")).toBe(false);
   });
 
   test("a visibility change keeps the live version; a new incarnation has none", async () => {
