@@ -9,9 +9,10 @@ follow it, and a conformance suite tests each deployment against it.
 | [`milestone-1/`](milestone-1/) | Milestone 1: naming, deploys, edge rules, CLI, limits, acceptance.          |
 | [`milestone-2/`](milestone-2/) | Milestone 2: accounts, tokens, private sites, site sign-in, db, files, SDK. |
 | [`milestone-3/`](milestone-3/) | Milestone 3: the AWS adapter.                                               |
+| [`milestone-4/`](milestone-4/) | Milestone 4: AI, realtime, zip deploys and the mobile app.                  |
 
-Status: milestones 1 and 2 are implemented. The milestone 3 spec is a draft
-for review. See
+Status: milestones 1 and 2 are implemented. Milestone 3 is implemented and not
+yet verified on real accounts. The milestone 4 spec is a draft for review. See
 [docs/roadmap.md](../docs/roadmap.md) for the milestone plan.
 
 ## Working with the spec
