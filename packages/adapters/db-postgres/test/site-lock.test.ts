@@ -178,10 +178,13 @@ describe.skipIf(!url)("sites are locked across instances", () => {
     const a = instanceLock();
     const b = instanceLock();
     let release!: () => void;
-    const held = a.run(
-      "held-site",
-      () => new Promise<void>((resolve) => (release = resolve)),
-    );
+    let entered!: () => void;
+    const holding = new Promise<void>((resolve) => (entered = resolve));
+    const held = a.run("held-site", () => {
+      entered();
+      return new Promise<void>((resolve) => (release = resolve));
+    });
+    await holding;
     expect(await b.run("free-site", async () => "done")).toBe("done");
     release();
     await held;
