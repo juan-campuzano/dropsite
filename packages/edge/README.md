@@ -22,8 +22,10 @@ On AWS the edge is CloudFront
 
 The deploy replaces `__APPS_DOMAIN__` in the functions. The viewer request
 function sets `x-dropsite-host`, `x-dropsite-client-ip`,
-`x-dropsite-visibility` and `x-dropsite-path`, so the distribution's origin
-requests must forward them. `test/cloudfront.test.ts` runs all of them in
+`x-dropsite-visibility`, `x-dropsite-path` and `x-dropsite-query`, so the
+distribution's origin requests must forward them. It moves the query string of
+a site file into `x-dropsite-query`, as S3 would read it as its own
+parameters. `test/cloudfront.test.ts` runs all of them in
 Node (`M3-EDGE-001` to `006`).
 
 ## Tests

@@ -192,6 +192,7 @@ describe("the viewer request function", () => {
       "x-dropsite-client-ip": { value: "192.0.2.1" },
       "x-dropsite-visibility": { value: "public" },
       "x-dropsite-path": { value: "secret" },
+      "x-dropsite-query": { value: "versionId=1" },
     };
     const page = await get("open", "/a.txt", { headers: { ...spoofed } });
     expect(page.headers).toMatchObject({
@@ -229,6 +230,20 @@ describe("the viewer request function", () => {
       "/_ds/%2e%2e/x",
     ])
       expect((await get("open", uri)).statusCode, uri).toBe(404);
+  });
+
+  test("the query string goes in a header, never to S3", async () => {
+    const res = await get("open", "/a.txt", {
+      querystring: { "response-content-type": { value: "text/html" } },
+    });
+    expect(res.querystring).toEqual({});
+    expect(res.headers["x-dropsite-query"]?.value).toBe(
+      "response-content-type=text/html",
+    );
+    const platform = await get("open", "/_ds/login", {
+      querystring: { return: { value: "%2F" } },
+    });
+    expect(platform.querystring).toEqual({ return: { value: "%2F" } });
   });
 
   test("M3-EDGE-006 the viewer request function is under 10 KB", () => {
@@ -297,8 +312,11 @@ describe("the not-found function", async () => {
           cf: {
             request: {
               uri: `/sites/open/dep_1/${encodeURI(object)}`,
-              querystring: options.querystring ?? "",
+              querystring: "",
               headers: {
+                ...(options.querystring
+                  ? { "x-dropsite-query": [{ value: options.querystring }] }
+                  : {}),
                 "x-dropsite-path": [{ value: encodeURI(path) }],
                 "x-dropsite-visibility": [
                   { value: options.visibility ?? "public" },

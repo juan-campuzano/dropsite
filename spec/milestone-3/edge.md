@@ -78,7 +78,9 @@ Origin failover is not used.
   milestone 1 table and values. `ETag` and `304` come from S3 and CloudFront.
 - A viewer response function replaces `Cache-Control` with
   `private, no-cache` or `private, max-age=60` for non-public sites.
-- The cache key is the rewritten URI, the query string and
+- The viewer request function moves the query string of a site file into
+  `x-dropsite-query`, for the not-found redirect, so S3 never reads it as its
+  own parameters. The cache key is the rewritten URI and
   `x-dropsite-visibility`. The URI contains the deploy id, so a new version
   never needs an invalidation. Minimum and default TTL are 0, and error
   responses are not cached.

@@ -1,0 +1,25 @@
+{
+  "name": "@dropsite/deploy-aws",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CDK app that deploys dropsite on AWS.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "cdk": "cdk",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dropsite/server-aws": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "aws-cdk": "^2.1152.0",
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.8.1",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "vitest": "^4.1.12"
+  }
+}
