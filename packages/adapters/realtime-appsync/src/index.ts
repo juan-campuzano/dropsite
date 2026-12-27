@@ -74,14 +74,14 @@ export function createAppsyncAuthorizer(options: {
   const tickets = createRealtimeTickets(options.authSecret);
   const clock = options.clock ?? (() => new Date());
   return (event: AuthorizerEvent) => {
-    const topics = tickets.verify(event.authorizationToken, clock());
+    const claims = tickets.verify(event.authorizationToken, clock());
     const { operation, channel } = event.requestContext ?? {};
     const isAuthorized =
-      topics !== null &&
+      claims !== null &&
       (operation === "EVENT_CONNECT" ||
         (operation === "EVENT_SUBSCRIBE" &&
           typeof channel === "string" &&
-          topics.includes(channel)));
+          claims.topics.includes(channel)));
     // Never cached: a ticket stops working when it expires.
     return { isAuthorized, ttlOverride: 0 };
   };

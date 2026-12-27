@@ -66,7 +66,10 @@ describe("realtime", () => {
     const issued = await ticket(t);
     const tickets = createRealtimeTickets(t.config.authSecret);
     const topics = [issued.control, ...issued.subscriptions[0]!.topics];
-    expect(tickets.verify(issued.ticket, t.clock())).toEqual(topics);
+    expect(tickets.verify(issued.ticket, t.clock())).toMatchObject({
+      topics,
+      user: "usr_ana",
+    });
     expect(
       topics.every((topic) => /^\/ds(\/[a-z0-9]{1,50}){2}$/.test(topic)),
     ).toBe(true);
@@ -178,7 +181,7 @@ describe("realtime", () => {
         ),
       () =>
         t.call("PATCH", "/v1/sites/board", t.ana.token, {
-          visibility: "private",
+          visibility: "signed-in",
         }),
     ];
     for (const change of changes) {

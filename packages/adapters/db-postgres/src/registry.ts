@@ -431,7 +431,10 @@ export function createPostgresRegistry(
 
     async setSiteVisibility(name, visibility) {
       const { rows } = await pool.query<SiteRow>(
-        `UPDATE sites SET visibility = $2 WHERE name = $1 AND deleted_at IS NULL
+        // Restricting ends the site's subscriptions, in the same statement.
+        `UPDATE sites SET visibility = $2,
+           realtime_epoch = realtime_epoch + CASE WHEN $2 = 'public' THEN 0 ELSE 1 END
+         WHERE name = $1 AND deleted_at IS NULL
          RETURNING ${SITE_COLUMNS}`,
         [name, visibility],
       );
@@ -547,8 +550,15 @@ export function createPostgresRegistry(
     },
 
     async removeInvite(siteId, email) {
+      // The epoch rises with the removal, so neither happens without the other.
       const { rowCount } = await pool.query(
-        "DELETE FROM site_invites WHERE site_id = $1 AND email = $2",
+        `WITH removed AS (
+           DELETE FROM site_invites WHERE site_id = $1 AND email = $2 RETURNING 1
+         ), ended AS (
+           UPDATE sites SET realtime_epoch = realtime_epoch + 1
+           WHERE id = $1 AND EXISTS (SELECT 1 FROM removed)
+         )
+         SELECT 1 FROM removed`,
         [siteId, email],
       );
       return (rowCount ?? 0) > 0;
@@ -610,7 +620,13 @@ export function createPostgresRegistry(
 
     async revokeConsent(userId, siteId) {
       const { rowCount } = await pool.query(
-        "DELETE FROM site_consents WHERE user_id = $1 AND site_id = $2",
+        `WITH removed AS (
+           DELETE FROM site_consents WHERE user_id = $1 AND site_id = $2 RETURNING 1
+         ), ended AS (
+           UPDATE sites SET realtime_epoch = realtime_epoch + 1
+           WHERE id = $2 AND EXISTS (SELECT 1 FROM removed)
+         )
+         SELECT 1 FROM removed`,
         [userId, siteId],
       );
       return (rowCount ?? 0) > 0;
@@ -783,15 +799,6 @@ export function createPostgresRegistry(
           clientName: row.client_name,
         };
       });
-    },
-
-    async bumpRealtimeEpoch(siteId) {
-      const { rows } = await pool.query<{ realtime_epoch: number }>(
-        `UPDATE sites SET realtime_epoch = realtime_epoch + 1 WHERE id = $1
-         RETURNING realtime_epoch`,
-        [siteId],
-      );
-      return rows[0]?.realtime_epoch ?? 0;
     },
 
     async setSiteAi(name, ai) {

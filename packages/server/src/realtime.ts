@@ -7,7 +7,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { deriveKey } from "./keys.js";
 import type { Logger } from "./logger.js";
-import type { Realtime, Registry, SiteRecord } from "./ports.js";
+import type { Realtime, SiteRecord } from "./ports.js";
 
 export const TICKET_PREFIX = "ds_rt_";
 export const TICKET_SECONDS = 300;
@@ -45,22 +45,37 @@ export const ownersTopic = (site: Site, collection: string) =>
 export const channelTopic = (site: Site, channel: string) =>
   dataTopic(site, "channel", channel);
 
+export interface TicketClaims {
+  /** The topics the ticket subscribes to. */
+  topics: string[];
+  /** Who it was issued to. */
+  user: string;
+  exp: number;
+}
+
 export function createRealtimeTickets(authSecret: string) {
   const key = deriveKey(authSecret, "dropsite realtime ticket v1");
   const sign = (payload: string) =>
     createHmac("sha256", key).update(payload, "utf8").digest("base64url");
 
   return {
-    /** `ds_rt_<payload>.<signature>`, for `topics` until `exp` (seconds). */
-    sign(claims: { topics: string[]; exp: number }): string {
+    /**
+     * `ds_rt_<payload>.<signature>`: `topics` for `user` until `exp`
+     * (seconds).
+     */
+    sign(claims: TicketClaims): string {
       const payload = Buffer.from(
-        JSON.stringify({ topics: claims.topics, exp: claims.exp }),
+        JSON.stringify({
+          topics: claims.topics,
+          user: claims.user,
+          exp: claims.exp,
+        }),
       ).toString("base64url");
       return `${TICKET_PREFIX}${payload}.${sign(payload)}`;
     },
 
-    /** The topics of a well-signed ticket that has not expired, or null. */
-    verify(ticket: unknown, now: Date): string[] | null {
+    /** The claims of a well-signed ticket that has not expired, or null. */
+    verify(ticket: unknown, now: Date): TicketClaims | null {
       if (
         typeof ticket !== "string" ||
         !ticket.startsWith(TICKET_PREFIX) ||
@@ -78,10 +93,8 @@ export function createRealtimeTickets(authSecret: string) {
       // Signed by this server, so it has the shape `sign` gave it.
       const claims = JSON.parse(
         Buffer.from(payload, "base64url").toString("utf8"),
-      ) as { topics: string[]; exp: number };
-      return claims.exp > Math.floor(now.getTime() / 1000)
-        ? claims.topics
-        : null;
+      ) as TicketClaims;
+      return claims.exp > Math.floor(now.getTime() / 1000) ? claims : null;
     },
   };
 }
@@ -90,10 +103,9 @@ export type RealtimeTickets = ReturnType<typeof createRealtimeTickets>;
 
 export function createPublisher(deps: {
   realtime: Realtime | undefined;
-  registry: Pick<Registry, "bumpRealtimeEpoch">;
   logger: Logger;
 }) {
-  const { realtime, registry, logger } = deps;
+  const { realtime, logger } = deps;
 
   /** Publishes `event` on each topic. False when one of them failed. */
   async function publish(topics: string[], event: unknown): Promise<boolean> {
@@ -125,13 +137,15 @@ export function createPublisher(deps: {
     enabled: realtime !== undefined,
     publish,
     /**
-     * Ends the site's subscriptions after someone's access was taken away: new
-     * topics first, so that nobody who asks again is given the old ones, then
-     * word to the subscribers to ask again.
+     * Tells a site's subscribers to ask again, after someone's access was
+     * taken away. The registry has already raised the epoch with that change,
+     * so nobody who asks is given the old topics.
      */
     async revoke(siteId: string): Promise<void> {
-      await registry.bumpRealtimeEpoch(siteId);
-      await publish([controlTopic({ id: siteId })], { type: "resubscribe" });
+      const word = () =>
+        publish([controlTopic({ id: siteId })], { type: "resubscribe" });
+      // Tried twice: subscribers that miss it would hear nothing more.
+      if (!(await word())) await word();
     },
   };
 }

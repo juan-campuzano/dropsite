@@ -11,11 +11,19 @@ const exp = NOW.getTime() / 1000 + 300;
 
 test("M4-RT-011 the authorizer accepts exactly the tickets and topics the Docker server does", () => {
   const tickets = createRealtimeTickets(SECRET);
-  const ticket = tickets.sign({ topics: ["/ds/a/b", "/ds/c/control"], exp });
+  const ticket = tickets.sign({
+    topics: ["/ds/a/b", "/ds/c/control"],
+    user: "usr_1",
+    exp,
+  });
   const candidates = [
     ticket,
-    tickets.sign({ topics: ["/ds/a/b"], exp: exp - 300 }),
-    createRealtimeTickets("x".repeat(40)).sign({ topics: ["/ds/a/b"], exp }),
+    tickets.sign({ topics: ["/ds/a/b"], user: "usr_1", exp: exp - 300 }),
+    createRealtimeTickets("x".repeat(40)).sign({
+      topics: ["/ds/a/b"],
+      user: "usr_1",
+      exp,
+    }),
     `${ticket}x`,
     "ds_rt_",
     "",
@@ -41,7 +49,7 @@ test("M4-RT-011 the authorizer accepts exactly the tickets and topics the Docker
     expect(ask(candidate, "EVENT_CONNECT")).toBe(allowed !== null);
     for (const topic of ["/ds/a/b", "/ds/c/control", "/ds/a/c", "/ds/a/*"]) {
       expect(ask(candidate, "EVENT_SUBSCRIBE", topic)).toBe(
-        allowed?.includes(topic) ?? false,
+        allowed?.topics.includes(topic) ?? false,
       );
     }
     expect(ask(candidate, "EVENT_PUBLISH", "/ds/a/b")).toBe(false);

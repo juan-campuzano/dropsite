@@ -74,11 +74,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
   const rateLimits = createRateLimiter(deps.registry, deps.config, clock);
   const siteAuth = createSiteAuth(deps.config);
   const realtime = deps.config.realtime ? deps.realtime : undefined;
-  const publisher = createPublisher({
-    realtime,
-    registry: deps.registry,
-    logger,
-  });
+  const publisher = createPublisher({ realtime, logger });
   return createApp({
     config: deps.config,
     logger,
