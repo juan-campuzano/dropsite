@@ -6,8 +6,14 @@ source "$(dirname "$0")/lib.sh"
 left=0
 step() { printf '\n== %s\n' "$*"; }
 none() {
-  local what=$1 found
-  found=$("${@:2}" | grep -v '^None$' || true)
+  local what=$1 output found
+  # A failed call is not an empty answer.
+  if ! output=$("${@:2}"); then
+    printf 'NOT CHECKED %s\n' "$what" >&2
+    left=1
+    return
+  fi
+  found=$(grep -v '^None$' <<<"$output" || true)
   if [ -n "$found" ]; then
     printf 'LEFT %s: %s\n' "$what" "$found" >&2
     left=1
@@ -25,6 +31,17 @@ none functions aws lambda list-functions --output text \
   --query "Functions[?starts_with(FunctionName, 'Dropsite-')].FunctionName"
 none "log groups" aws logs describe-log-groups --log-group-name-prefix Dropsite \
   --output text --query "logGroups[].logGroupName"
+# Lambda@Edge logs in each region it ran in, outside the stack.
+if regions=$(aws ec2 describe-regions --query "Regions[].RegionName" --output text); then
+  for region in $regions; do
+    none "edge log groups in $region" aws logs describe-log-groups \
+      --region "$region" --log-group-name-prefix /aws/lambda/us-east-1.Dropsite- \
+      --output text --query "logGroups[].logGroupName"
+  done
+else
+  echo "NOT CHECKED edge log groups" >&2
+  left=1
+fi
 none parameters aws ssm get-parameters-by-path --path "$prefix" --output text \
   --query "Parameters[].Name"
 none "key value stores" aws cloudfront list-key-value-stores --output text \

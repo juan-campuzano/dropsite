@@ -35,16 +35,49 @@ original="$(aws lambda get-function-configuration \
   --function-name "$CONFORMANCE_AWS_FUNCTION" \
   --query Environment.Variables --output json)"
 
-# Replaces the function's environment and waits for it to take effect.
-set_environment() {
-  aws lambda update-function-configuration \
-    --function-name "$CONFORMANCE_AWS_FUNCTION" \
-    --environment "$(jq -cn --argjson v "$1" '{Variables: $v}')" >/dev/null
+reserved="$(aws lambda get-function-concurrency \
+  --function-name "$CONFORMANCE_AWS_FUNCTION" \
+  --query ReservedConcurrentExecutions --output text)"
+
+# Waits until no update of the function is in progress.
+settled() {
   aws lambda wait function-updated-v2 \
     --function-name "$CONFORMANCE_AWS_FUNCTION"
 }
 
-trap 'set_environment "$original"' EXIT
+# Replaces the function's environment and waits for it to take effect.
+set_environment() {
+  settled
+  aws lambda update-function-configuration \
+    --function-name "$CONFORMANCE_AWS_FUNCTION" \
+    --environment "$(jq -cn --argjson v "$1" '{Variables: $v}')" >/dev/null
+  settled
+}
+
+# The live profile sets the concurrency to 0 for a moment: put it back even if
+# the run was interrupted there.
+restore_concurrency() {
+  if [[ "$reserved" =~ ^[0-9]+$ ]]; then
+    aws lambda put-function-concurrency \
+      --function-name "$CONFORMANCE_AWS_FUNCTION" \
+      --reserved-concurrent-executions "$reserved" >/dev/null
+  else
+    aws lambda delete-function-concurrency \
+      --function-name "$CONFORMANCE_AWS_FUNCTION"
+  fi
+}
+
+# Each restore runs even if the other fails.
+restore() {
+  local failed=0
+  restore_concurrency || failed=1
+  set_environment "$original" || failed=1
+  if [ "$failed" = 1 ]; then
+    echo "Could not restore the API function: run ./deploy.sh and check its concurrency." >&2
+    exit 1
+  fi
+}
+trap restore EXIT
 
 [ -f "$root/packages/cli/dist/bin.js" ] || pnpm --dir "$root" --filter dropsite build
 

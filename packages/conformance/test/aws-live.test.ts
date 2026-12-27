@@ -62,7 +62,8 @@ describeProfile("live", "AWS", () => {
       writeFileSync(path.join(folder, "index.html"), site);
       const deployed = dropsite(home, ["deploy", folder, "--site", site]);
       expect(deployed.stdout, deployed.stderr).toBe(`${siteUrl(site)}\n`);
-      expect(dropsite(home, ["visibility", site, "public"]).code).toBe(0);
+      const shared = dropsite(home, ["visibility", "public", "--site", site]);
+      expect(shared.code, shared.stderr).toBe(0);
       await edgeSettled();
       const res = await now(site);
       expect([res.status, res.text]).toEqual([200, site]);
@@ -150,6 +151,10 @@ describeProfile("live", "AWS", () => {
             "--function-name",
             FUNCTION,
           );
+        // The criteria that follow need the API back.
+        await within30Seconds(async () =>
+          expect((await rawRequest(`${apiOrigin}/healthz`)).status).toBe(200),
+        );
       }
     },
   );

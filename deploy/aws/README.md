@@ -132,5 +132,17 @@ plan restores service.
 4. Delete the parameters:
    `aws ssm delete-parameters --names $(aws ssm get-parameters-by-path --path /dropsite --query 'Parameters[].Name' --output text)`.
 5. Delete the Neon project.
-6. Remove the `NS` and `CNAME` records at your DNS provider.
-7. Check that nothing billable is left: `./teardown-check.sh`.
+6. Delete the logs Lambda@Edge left in the regions it ran in:
+
+   ```sh
+   for region in $(aws ec2 describe-regions --query 'Regions[].RegionName' --output text); do
+     for group in $(aws logs describe-log-groups --region "$region" \
+       --log-group-name-prefix /aws/lambda/us-east-1.Dropsite- \
+       --query 'logGroups[].logGroupName' --output text); do
+       aws logs delete-log-group --region "$region" --log-group-name "$group"
+     done
+   done
+   ```
+
+7. Remove the `NS` and `CNAME` records at your DNS provider.
+8. Check that nothing billable is left: `./teardown-check.sh`.

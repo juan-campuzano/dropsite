@@ -8,6 +8,9 @@ export interface ApiResponse<T = any> {
   body: T;
 }
 
+const isApiError = async (res: Response) =>
+  typeof (await res.json().catch(() => undefined))?.error?.code === "string";
+
 /**
  * Calls the API and validates the answer against spec/openapi.yaml. A
  * response that breaks the contract fails the test even if its assertions
@@ -30,7 +33,16 @@ export async function api<T = any>(
     headers["content-type"] = "application/json";
     body = JSON.stringify(options.body);
   }
-  const res = await fetch(`${config.apiUrl}${path}`, { method, headers, body });
+  const request = () =>
+    fetch(`${config.apiUrl}${path}`, { method, headers, body });
+  let res = await request();
+  // Lambda throttles what exceeds the reserved concurrency before the API sees
+  // it, so the request can be sent again. The API's own 429 has an error code.
+  for (let attempt = 1; onAws && attempt <= 20; attempt++) {
+    if (res.status !== 429 || (await isApiError(res.clone()))) break;
+    await new Promise((resolve) => setTimeout(resolve, attempt * 100));
+    res = await request();
+  }
   // What changes the edge: claim, visibility and delete of a site, and finalize.
   if (
     method !== "GET" &&

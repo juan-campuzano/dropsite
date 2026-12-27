@@ -117,7 +117,8 @@ describeProfile("default", "uploads", () => {
 
   test("M1-UPLOAD-002 a longer body answers 422 size_mismatch", async () => {
     const { ana, site, deploy, u } = await oneUpload("abcd");
-    await refused(u, "abcd".repeat(100_000), sizeMismatch);
+    // S3 may close the connection before a large body is sent.
+    await refused(u, either("abcd".repeat(100_000), "abcdefgh"), sizeMismatch);
     expect(await missing(ana, site, deploy.id)).toEqual([sha("abcd")]);
   });
 
