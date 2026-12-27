@@ -63,6 +63,8 @@ export const ERROR_STATUS = {
   rate_limited: 429,
   ai_quota_exceeded: 429,
   invalid_channel_name: 400,
+  invalid_archive: 400,
+  invalid_grant: 400,
   too_many_subscriptions: 400,
   message_too_large: 413,
   realtime_unavailable: 503,

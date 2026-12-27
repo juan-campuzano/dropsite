@@ -18,7 +18,7 @@ export interface AppEnv {
      * record id and kind, or a site token (which has no record) with its site.
      */
     token:
-      | { id: string; kind: "pat" | "cli" }
+      | { id: string; kind: "pat" | "cli" | "app" }
       | { id: null; kind: "site"; site: string; siteId: string };
   };
 }

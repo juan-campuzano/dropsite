@@ -331,4 +331,23 @@ CREATE TABLE ai_instance_usage (
 ALTER TABLE sites ADD COLUMN realtime_epoch integer NOT NULL DEFAULT 0;
 `,
   },
+  {
+    version: 8,
+    name: "app sign-in and archive deploys",
+    sql: `
+ALTER TABLE access_tokens DROP CONSTRAINT access_tokens_kind_check;
+ALTER TABLE access_tokens
+  ADD CONSTRAINT access_tokens_kind_check CHECK (kind IN ('pat', 'cli', 'app'));
+
+CREATE TABLE app_codes (
+  code_hash       text PRIMARY KEY,
+  user_id         text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  code_challenge  text NOT NULL,
+  client_name     text NOT NULL,
+  expires_at      timestamptz NOT NULL
+);
+
+ALTER TABLE deploys ADD COLUMN archive_hash text, ADD COLUMN archive_size bigint;
+`,
+  },
 ];

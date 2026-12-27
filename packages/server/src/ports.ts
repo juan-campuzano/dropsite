@@ -72,6 +72,22 @@ export interface SiteStorage {
   uploadTarget?(uploadToken: string): UploadTarget | null;
   /** Blobs staged so far for a deploy. */
   listStagedBlobs(site: SiteName, deployId: string): Promise<BlobRef[]>;
+  /** A staged blob's content, such as an uploaded archive, or null. */
+  readStagedBlob(
+    site: SiteName,
+    deployId: string,
+    hash: string,
+  ): Promise<Uint8Array | null>;
+  /**
+   * Stages a blob the server made itself, unpacking an archive. The caller
+   * has hashed `content`.
+   */
+  stageBlob(
+    site: SiteName,
+    deployId: string,
+    hash: string,
+    content: Uint8Array,
+  ): Promise<void>;
   /**
    * Makes `files` the site's live version, taking blobs from staging or from
    * the current live version. storage-fs MUST switch atomically.
@@ -151,6 +167,11 @@ export interface DeployRecord {
   expiresAt: string;
   finalizedAt: string | null;
   files: SiteFile[];
+  /**
+   * The zip of an archive deploy (milestone 4); `files` is empty until it is
+   * unpacked at finalize.
+   */
+  archive?: BlobRef;
 }
 
 export type ClaimResult =
@@ -228,6 +249,8 @@ export interface Registry extends RegistryMilestone2, RegistryMilestone4 {
     deploy: DeployRecord;
     superseded: string[];
   } | null>;
+  /** Records the files unpacked from a pending deploy's archive. */
+  setDeployFiles(site: SiteName, id: string, files: SiteFile[]): Promise<void>;
   getDeploy(site: SiteName, id: string): Promise<DeployRecord | null>;
   /** Newest first. `nextCursor` is opaque and absent on the last page. */
   listDeploys(
@@ -265,12 +288,16 @@ export type Visibility = SiteRecord["visibility"];
 /** Opaque id of one incarnation of a site name (claim to deletion). */
 export type SiteId = string;
 
-export type TokenKind = "pat" | "cli";
+/** `app`: a native app's token (milestone 4), which expires like `cli`'s. */
+export type TokenKind = "pat" | "cli" | "app";
 
 /** Account token as stored in milestone 2 (never the token, only its SHA-256). */
 export interface AccountTokenRecord extends AccessTokenRecord {
   kind: TokenKind;
-  /** CLI tokens: when the token expires if not used again. Null for personal tokens. */
+  /**
+   * CLI and app tokens: when the token expires if not used again. Null for
+   * personal tokens.
+   */
   expiresAt: string | null;
 }
 
@@ -300,6 +327,17 @@ export interface AuthorizationCodeRecord {
   /** base64url S256 challenge. */
   codeChallenge: string;
   redirectUri: string;
+  expiresAt: string;
+}
+
+/** A one-time code of a native app's sign-in (spec/milestone-4/app.md). */
+export interface AppCodeRecord {
+  /** Lowercase hex SHA-256 of the code. */
+  codeHash: string;
+  userId: string;
+  /** base64url S256 challenge. */
+  codeChallenge: string;
+  clientName: string;
   expiresAt: string;
 }
 
@@ -653,6 +691,13 @@ export type AiReservation =
 /** AI token accounting and the site's AI switch (spec/milestone-4/ai.md). */
 export interface RegistryMilestone4 {
   /** Returns the site after the change, or null when it does not exist. */
+  /** Stores an app sign-in code, dropping those already expired at `now`. */
+  createAppCode(record: AppCodeRecord, opts: { now: Date }): Promise<void>;
+  /** The code's record, once: null when unknown, used or expired. */
+  consumeAppCode(
+    codeHash: string,
+    opts: { now: Date },
+  ): Promise<AppCodeRecord | null>;
   setSiteAi(name: SiteName, ai: boolean): Promise<SiteRecord | null>;
   /**
    * Adds `tokens` to both the user's and the instance's count for the day, or

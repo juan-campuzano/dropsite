@@ -12,11 +12,13 @@ import type {
 import type { RateLimiter } from "../rate-limit.js";
 import {
   generateAccessToken,
+  generateAppToken,
   generateCliToken,
   hashToken,
   newId,
 } from "../tokens.js";
 import { userJson } from "./me.js";
+import { s256 } from "../site-auth.js";
 import { clientIp } from "./platform.js";
 
 export interface TokenDependencies {
@@ -115,7 +117,11 @@ export function tokenRoutes(api: ApiApp, deps: TokenDependencies): void {
     label: string,
   ): Promise<{ token: string; record: AccountTokenRecord }> {
     const now = clock();
-    const token = kind === "pat" ? generateAccessToken() : generateCliToken();
+    const token = {
+      pat: generateAccessToken,
+      cli: generateCliToken,
+      app: generateAppToken,
+    }[kind]();
     const record: Omit<AccountTokenRecord, "lastUsedAt" | "revokedAt"> = {
       id: newId("tok"),
       userId,
@@ -124,7 +130,7 @@ export function tokenRoutes(api: ApiApp, deps: TokenDependencies): void {
       kind,
       createdAt: now.toISOString(),
       expiresAt:
-        kind === "cli"
+        kind !== "pat"
           ? new Date(
               now.getTime() + limits.cliTokenIdleDays * DAY_MS,
             ).toISOString()
@@ -177,6 +183,43 @@ export function tokenRoutes(api: ApiApp, deps: TokenDependencies): void {
       });
     }
     return c.body(null, 204);
+  });
+
+  // The end of a native app's sign-in (spec/milestone-4/app.md): the code
+  // the browser brought back, and the PKCE verifier only that app holds.
+  api.post("/auth/app/token", async (c) => {
+    await rateLimits.appToken(clientIp(c));
+    const body = bodyObject(await readJsonBody(c, limits.maxRequestBodyBytes));
+    const invalidGrant = () =>
+      new ApiError(
+        "invalid_grant",
+        "The code is unknown, used or expired, or the verifier is wrong.",
+      );
+    const { code, codeVerifier } = body;
+    if (
+      typeof code !== "string" ||
+      typeof codeVerifier !== "string" ||
+      !/^[A-Za-z0-9._~-]{43,128}$/.test(codeVerifier)
+    )
+      throw invalidGrant();
+    const record = await registry.consumeAppCode(hashToken(code), {
+      now: clock(),
+    });
+    if (!record || s256(codeVerifier) !== record.codeChallenge)
+      throw invalidGrant();
+    const user = await auth.getUser(record.userId);
+    if (!user) throw invalidGrant();
+    if (!(await underLimit(user.id)))
+      throw tokenLimitReached(limits.maxAccountTokensPerUser);
+    const { token, record: created } = await createToken(
+      user.id,
+      "app",
+      record.clientName,
+    );
+    return c.json(
+      { token, tokenId: created.id, user: userJson(user, config) },
+      200,
+    );
   });
 
   api.post("/auth/device", async (c) => {

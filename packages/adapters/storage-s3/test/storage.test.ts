@@ -52,7 +52,10 @@ function fakeBucket() {
       objects.set(to, { bytes: source.bytes, ...headers });
     },
     async put(key, body, contentType) {
-      objects.set(key, { bytes: body, contentType });
+      objects.set(key, {
+        bytes: Buffer.from(body).toString("utf8"),
+        contentType,
+      });
     },
     async get(key) {
       const object = objects.get(key);
@@ -327,4 +330,29 @@ describe("storage-s3", () => {
     ).rejects.toThrow(/invalid deploy id/);
     await expect(storage.removeSite("a/b")).rejects.toThrow(/invalid site/);
   });
+});
+
+test("a blob the server unpacked is staged, read back and served", async () => {
+  await storage.setVisibility("my-site", "private", "site_1");
+  const text = "<h1>unpacked</h1>";
+  await storage.stageBlob(
+    "my-site",
+    "dep_1",
+    sha(text),
+    new TextEncoder().encode(text),
+  );
+  expect(
+    new TextDecoder().decode(
+      (await storage.readStagedBlob("my-site", "dep_1", sha(text)))!,
+    ),
+  ).toBe(text);
+  expect(
+    await storage.readStagedBlob("my-site", "dep_1", sha("other")),
+  ).toBeNull();
+  await storage.activate("my-site", "dep_1", [
+    { path: "index.html", hash: sha(text), size: text.length },
+  ]);
+  expect(bucket.objects.get("sites/my-site/dep_1/index.html")!.bytes).toBe(
+    text,
+  );
 });

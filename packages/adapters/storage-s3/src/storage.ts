@@ -209,6 +209,23 @@ export function createStorageS3Adapter(options: StorageS3Options): StorageS3 {
         .filter((blob) => SHA256_PATTERN.test(blob.hash));
     },
 
+    async readStagedBlob(site, deployId, hash) {
+      const body = await objects.get(
+        keys.staging(site, deployId) + check(SHA256_PATTERN, "hash", hash),
+      );
+      return body
+        ? new Uint8Array(await new Response(body).arrayBuffer())
+        : null;
+    },
+
+    async stageBlob(site, deployId, hash, content) {
+      await objects.put(
+        keys.staging(site, deployId) + check(SHA256_PATTERN, "hash", hash),
+        content,
+        "application/octet-stream",
+      );
+    },
+
     async activate(site, deployId, files) {
       const current = await entry(site);
       if (!current)

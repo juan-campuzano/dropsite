@@ -80,6 +80,8 @@ interface DeployRow {
   expires_at: Date;
   finalized_at: Date | null;
   files: SiteFile[];
+  archive_hash: string | null;
+  archive_size: string | null;
 }
 interface TokenRow {
   id: string;
@@ -89,7 +91,7 @@ interface TokenRow {
   created_at: Date;
   last_used_at: Date | null;
   revoked_at: Date | null;
-  kind: "pat" | "cli";
+  kind: "pat" | "cli" | "app";
   expires_at: Date | null;
 }
 
@@ -114,6 +116,9 @@ const toDeploy = (row: DeployRow): DeployRecord => ({
   expiresAt: row.expires_at.toISOString(),
   finalizedAt: iso(row.finalized_at),
   files: row.files,
+  ...(row.archive_hash !== null
+    ? { archive: { hash: row.archive_hash, size: Number(row.archive_size) } }
+    : {}),
 });
 
 const toToken = (row: TokenRow): AccessTokenRecord => ({
@@ -137,7 +142,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SITE_COLUMNS =
   "id, name, owner_id, visibility, created_at, live_deploy_id, last_deployed_at, ai, realtime_epoch";
 const DEPLOY_COLUMNS =
-  "d.id, d.seq, s.name AS site_name, d.status, d.created_by, d.created_at, d.expires_at, d.finalized_at, d.files";
+  "d.id, d.seq, s.name AS site_name, d.status, d.created_by, d.created_at, d.expires_at, d.finalized_at, d.files, d.archive_hash, d.archive_size";
 
 /**
  * `Registry` on Postgres (milestone 1). Race safety comes from the database:
@@ -341,8 +346,9 @@ export function createPostgresRegistry(
           [siteKey],
         );
         await client.query(
-          `INSERT INTO deploys (id, site_key, status, created_by, created_at, expires_at, files)
-           VALUES ($1, $2, 'pending', $3, $4, $5, $6)`,
+          `INSERT INTO deploys (id, site_key, status, created_by, created_at, expires_at, files,
+             archive_hash, archive_size)
+           VALUES ($1, $2, 'pending', $3, $4, $5, $6, $7, $8)`,
           [
             record.id,
             siteKey,
@@ -350,6 +356,8 @@ export function createPostgresRegistry(
             record.createdAt,
             record.expiresAt,
             JSON.stringify(record.files),
+            record.archive?.hash ?? null,
+            record.archive?.size ?? null,
           ],
         );
         const deploy: DeployRecord = {
@@ -361,9 +369,19 @@ export function createPostgresRegistry(
           expiresAt: new Date(record.expiresAt).toISOString(),
           finalizedAt: null,
           files: record.files,
+          ...(record.archive ? { archive: record.archive } : {}),
         };
         return { deploy, superseded: superseded.rows.map((r) => r.id) };
       });
+    },
+
+    async setDeployFiles(site, id, files) {
+      await pool.query(
+        `UPDATE deploys d SET files = $3 FROM sites s
+          WHERE s.key = d.site_key AND s.name = $1 AND s.deleted_at IS NULL
+            AND d.id = $2 AND d.status = 'pending'`,
+        [site, id, JSON.stringify(files)],
+      );
     },
 
     async getDeploy(site, id) {
@@ -471,7 +489,7 @@ export function createPostgresRegistry(
         now.getTime() - row.last_used_at.getTime() < LAST_USED_RESOLUTION_MS;
       if (!recent) {
         const expiresAt =
-          row.kind === "cli"
+          row.kind !== "pat"
             ? new Date(now.getTime() + cliIdleDays * DAY_MS)
             : row.expires_at;
         await pool.query(
@@ -799,6 +817,39 @@ export function createPostgresRegistry(
           clientName: row.client_name,
         };
       });
+    },
+
+    async createAppCode(code, { now }) {
+      await pool.query("DELETE FROM app_codes WHERE expires_at <= $1", [now]);
+      await pool.query(
+        `INSERT INTO app_codes (code_hash, user_id, code_challenge, client_name, expires_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          code.codeHash,
+          code.userId,
+          code.codeChallenge,
+          code.clientName,
+          code.expiresAt,
+        ],
+      );
+    },
+
+    async consumeAppCode(codeHash, { now }) {
+      const { rows } = await pool.query<{
+        user_id: string;
+        code_challenge: string;
+        client_name: string;
+        expires_at: Date;
+      }>("DELETE FROM app_codes WHERE code_hash = $1 RETURNING *", [codeHash]);
+      const row = rows[0];
+      if (!row || row.expires_at <= now) return null;
+      return {
+        codeHash,
+        userId: row.user_id,
+        codeChallenge: row.code_challenge,
+        clientName: row.client_name,
+        expiresAt: row.expires_at.toISOString(),
+      };
     },
 
     async setSiteAi(name, ai) {

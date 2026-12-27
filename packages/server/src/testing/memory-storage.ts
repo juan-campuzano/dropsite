@@ -186,6 +186,17 @@ export function createMemoryStorage(options: {
         : [];
     },
 
+    async readStagedBlob(site, deployId, hash) {
+      return sites.get(site)?.staging.get(deployId)?.get(hash) ?? null;
+    },
+
+    async stageBlob(site, deployId, hash, content) {
+      const s = state(site);
+      let staged = s.staging.get(deployId);
+      if (!staged) s.staging.set(deployId, (staged = new Map()));
+      staged.set(hash, new Uint8Array(content));
+    },
+
     async activate(site, deployId, files) {
       const s = state(site);
       const staged = s.staging.get(deployId) ?? new Map<string, Uint8Array>();

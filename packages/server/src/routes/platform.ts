@@ -5,6 +5,8 @@ import { ApiError } from "../errors.js";
 import { html, page, PAGE_HEADERS, type Raw } from "../pages.js";
 import type { Auth, DeviceCodeRecord, Registry, User } from "../ports.js";
 import type { RateLimiter } from "../rate-limit.js";
+import { randomToken } from "../site-auth.js";
+import { hashToken } from "../tokens.js";
 import { formatUserCode, normalizeUserCode } from "./tokens.js";
 
 export interface PlatformDependencies {
@@ -13,6 +15,15 @@ export interface PlatformDependencies {
   registry: Registry;
   clock: () => Date;
   rateLimits: RateLimiter;
+}
+
+/** The only place a native app's sign-in may return to. */
+const APP_REDIRECT_URI = "dropsite://auth";
+
+interface AppRequest {
+  clientName: string;
+  state: string;
+  codeChallenge: string;
 }
 
 const PROVIDER_LABELS = { github: "GitHub", google: "Google" } as const;
@@ -624,6 +635,122 @@ export function platformRoutes(app: ApiApp, deps: PlatformDependencies): void {
               <p>The device was not signed in. You can close this page.</p>`,
       ),
     );
+  });
+
+  // Sign-in of a native app (spec/milestone-4/app.md): authorization code
+  // with PKCE through the phone's browser, always asked, never skipped, since
+  // any app can claim the `dropsite` scheme.
+
+  function appRequest(fields: Record<string, string>): AppRequest | Response {
+    const clientName = (fields.client_name ?? "").trim() || "dropsite app";
+    if (
+      fields.redirect_uri !== APP_REDIRECT_URI ||
+      fields.code_challenge_method !== "S256" ||
+      !/^[A-Za-z0-9_-]{43}$/.test(fields.code_challenge ?? "") ||
+      !fields.state ||
+      fields.state.length > 512 ||
+      clientName.length > 64 ||
+      // eslint-disable-next-line no-control-regex
+      /[\u0000-\u001f\u007f]/.test(clientName)
+    ) {
+      return htmlResponse(
+        400,
+        page(
+          "Sign-in not possible",
+          html`<h1>Sign-in not possible</h1>
+            <p>
+              The app's request is not one this server accepts. Update the app
+              and try again.
+            </p>`,
+        ),
+      );
+    }
+    return {
+      clientName,
+      state: fields.state,
+      codeChallenge: fields.code_challenge!,
+    };
+  }
+
+  function appApprovalPage(user: User, request: AppRequest): string {
+    const decision = (approve: boolean) =>
+      html`<form method="post" action="/authorize/app">
+        <input type="hidden" name="redirect_uri" value="${APP_REDIRECT_URI}" />
+        <input type="hidden" name="state" value="${request.state}" />
+        <input
+          type="hidden"
+          name="code_challenge"
+          value="${request.codeChallenge}"
+        />
+        <input type="hidden" name="code_challenge_method" value="S256" />
+        <input type="hidden" name="client_name" value="${request.clientName}" />
+        <input
+          type="hidden"
+          name="decision"
+          value="${approve ? "approve" : "deny"}"
+        />
+        <button class="${approve ? "" : "secondary"}" type="submit">
+          ${approve ? "Approve" : "Deny"}
+        </button>
+      </form>`;
+    return page(
+      "Sign in an app",
+      html`<h1>Sign in an app?</h1>
+        <p>
+          <strong>${request.clientName}</strong> asks to manage your sites as
+          ${user.email}: deploy, share and delete them.
+        </p>
+        <p class="note">
+          Approve only if you just started this from the dropsite app.
+        </p>
+        ${decision(true)} ${decision(false)}`,
+    );
+  }
+
+  app.get("/authorize/app", async (c) => {
+    const request = appRequest(c.req.query());
+    if (request instanceof Response) return request;
+    const user = await auth.getSessionUser(c.req.raw);
+    if (!user) {
+      const url = new URL(c.req.url);
+      return redirect(
+        `/login?next=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
+      );
+    }
+    return htmlResponse(200, appApprovalPage(user, request));
+  });
+
+  app.post("/authorize/app", async (c) => {
+    const denied = checkOrigin(c);
+    if (denied) return denied;
+    const fields = await form(c);
+    const request = appRequest(fields);
+    if (request instanceof Response) return request;
+    const user = await auth.getSessionUser(c.req.raw);
+    if (!user) {
+      const next = `/authorize/app?${new URLSearchParams(fields)}`;
+      return redirect(`/login?next=${encodeURIComponent(next)}`);
+    }
+    const back = (query: Record<string, string>) =>
+      redirect(
+        `${APP_REDIRECT_URI}?${new URLSearchParams({ ...query, state: request.state })}`,
+      );
+    if (fields.decision !== "approve") return back({ error: "access_denied" });
+    const code = randomToken(32);
+    const now = clock();
+    await registry.createAppCode(
+      {
+        codeHash: hashToken(code),
+        userId: user.id,
+        codeChallenge: request.codeChallenge,
+        clientName: request.clientName,
+        expiresAt: new Date(
+          now.getTime() + config.limits.authorizationCodeSeconds * 1000,
+        ).toISOString(),
+      },
+      { now },
+    );
+    return back({ code });
   });
 
   app.all("/auth/*", async (c) => {
