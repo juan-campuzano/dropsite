@@ -147,6 +147,37 @@ describe("the synthesized template", () => {
     });
   });
 
+  test("an inference profile is granted with the model it routes to", () => {
+    const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
+    const env = { account: "123456789012", region: "us-east-1" };
+    const { zone } = new DnsStack(app, "Dns", {
+      env,
+      appsDomain: "apps.example.com",
+    });
+    const build = (id: string, model: string) =>
+      new DropsiteStack(app, id, {
+        env,
+        appsDomain: "apps.example.com",
+        apiHost: "api.example.com",
+        budgetEmail: "ops@example.com",
+        concurrency: 10,
+        settings: { DROPSITE_AI_MODEL: model },
+        zone,
+      });
+    const policies = JSON.stringify(
+      Template.fromStack(
+        build("Profile", "us.amazon.nova-micro-v1:0"),
+      ).findResources("AWS::IAM::Policy"),
+    );
+    expect(policies).toContain("inference-profile/us.amazon.nova-micro-v1:0");
+    expect(policies).toContain(
+      ":bedrock:*::foundation-model/amazon.nova-micro-v1:0",
+    );
+    expect(() =>
+      build("Arn", "arn:aws:bedrock:us-east-1:1:inference-profile/x"),
+    ).toThrow("not its ARN");
+  }, 120_000);
+
   test("two distributions, the functions and their store, the API and the schedule", () => {
     template.resourceCountIs("AWS::CloudFront::Distribution", 2);
     template.resourceCountIs("AWS::CloudFront::Function", 3);

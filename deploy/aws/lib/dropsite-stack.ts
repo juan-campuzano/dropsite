@@ -427,10 +427,14 @@ export class DropsiteStack extends Stack {
    * profile and the model in the regions it routes to.
    */
   private modelArns(model: string): string[] {
+    if (model.includes(":inference-profile/"))
+      throw new Error(
+        "Set DROPSITE_AI_MODEL to the inference profile's id, not its ARN.",
+      );
     if (model.startsWith("arn:")) return [model];
     const foundation = (id: string, region: string) =>
       `arn:${this.partition}:bedrock:${region}::foundation-model/${id}`;
-    const profile = /^(?:us|eu|apac|global)\.(.+)$/.exec(model);
+    const profile = /^(?:us|us-gov|eu|apac|au|ca|jp|global)\.(.+)$/.exec(model);
     if (!profile) return [foundation(model, this.region)];
     return [
       this.formatArn({

@@ -80,13 +80,16 @@ export function parseChatRequest(body: unknown): {
       throw invalid("role must be system, user or assistant.", "messages");
     if (role === "system" && index !== 0)
       throw invalid("Only the first message can be system.", "messages");
-    if (typeof content !== "string" || content === "")
-      throw invalid("content must be a non-empty string.", "messages");
+    if (typeof content !== "string" || content.trim() === "")
+      throw invalid("content must be a non-blank string.", "messages");
     contentBytes += Buffer.byteLength(content, "utf8");
     return { role, content };
   });
   if (parsed.at(-1)!.role !== "user")
     throw invalid("The last message must be from the user.", "messages");
+  // Some providers, Bedrock among them, take no other opening.
+  if (parsed.find((message) => message.role !== "system")!.role !== "user")
+    throw invalid("The conversation must start with the user.", "messages");
   if (contentBytes > MAX_AI_CONTENT_BYTES) {
     throw new ApiError(
       "payload_too_large",
@@ -189,6 +192,8 @@ export function aiRoutes(api: ApiApp, deps: AiDependencies): void {
   });
 
   api.post("/sites/:site/ai/chat", async (c) => {
+    // The time limit counts from here: a database waking up takes its share.
+    const arrived = performance.now();
     const { site, user } = await caller(c);
     if (!provider || !config.ai) {
       throw new ApiError(
@@ -229,16 +234,38 @@ export function aiRoutes(api: ApiApp, deps: AiDependencies): void {
     const abort = new AbortController();
     // Set when the time limit, not the client, ends the stream.
     let outOfTime = false;
-    const timer = setTimeout(() => {
-      outOfTime = true;
-      abort.abort();
-    }, MAX_STREAM_MS);
+    const timer = setTimeout(
+      () => {
+        outOfTime = true;
+        abort.abort();
+      },
+      Math.max(0, MAX_STREAM_MS - (performance.now() - arrived)),
+    );
     const onClientGone = () => abort.abort();
     c.req.raw.signal.addEventListener("abort", onClientGone);
     const release = () => {
       clearTimeout(timer);
       c.req.raw.signal.removeEventListener("abort", onClientGone);
     };
+
+    /** Gives the reservation back: nothing was used. */
+    async function refund(): Promise<void> {
+      try {
+        await registry.adjustAiTokens(key, -reserved);
+      } catch (error) {
+        logger.error("ai_settle_failed", {
+          requestId,
+          error: errorName(error),
+        });
+      }
+    }
+
+    // The client may have left while the tokens were being reserved.
+    if (c.req.raw.signal.aborted) {
+      release();
+      await refund();
+      throw new ApiError("ai_unavailable", "The request was cancelled.");
+    }
 
     let events: AsyncIterator<ChatEvent>;
     let first: IteratorResult<ChatEvent>;
@@ -260,25 +287,38 @@ export function aiRoutes(api: ApiApp, deps: AiDependencies): void {
       });
       // Nothing came back: nothing is counted. A call cut by the time limit
       // or by the client may have been billed, so it stays counted.
-      if (!abort.signal.aborted) await registry.adjustAiTokens(key, -reserved);
+      if (!abort.signal.aborted) await refund();
       throw new ApiError(
         "ai_unavailable",
         "The AI provider did not answer. Try again later.",
       );
     }
 
-    /** Replaces the reservation with what the provider reports, when it does. */
+    /**
+     * Replaces the reservation with what the provider reports, when it does,
+     * and returns what the user has left. A database failure here must not
+     * spoil an answer the user already has: the reservation stands.
+     */
     async function settle(
       usage: { inputTokens: number; outputTokens: number } | undefined,
     ): Promise<number> {
-      if (usage) {
-        await registry.adjustAiTokens(
-          key,
-          usage.inputTokens + usage.outputTokens - reserved,
-        );
+      const limit = config.limits.aiTokensPerUserPerDay;
+      try {
+        if (usage) {
+          await registry.adjustAiTokens(
+            key,
+            usage.inputTokens + usage.outputTokens - reserved,
+          );
+        }
+        const used = await registry.getAiUsage(key);
+        return Math.max(0, limit - used.user);
+      } catch (error) {
+        logger.error("ai_settle_failed", {
+          requestId,
+          error: errorName(error),
+        });
+        return Math.max(0, limit - reserved);
       }
-      const used = await registry.getAiUsage(key);
-      return Math.max(0, config.limits.aiTokensPerUserPerDay - used.user);
     }
 
     const encoder = new TextEncoder();

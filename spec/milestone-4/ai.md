@@ -37,8 +37,9 @@ answers `503 ai_not_configured` and hides nothing else.
 }
 ```
 
-- 1 to 100 messages. At most one `system` message, and only first. The last
-  one is `user`. `content` is a non-empty string.
+- 1 to 100 messages. At most one `system` message, and only first. The first
+  message after it and the last one are `user`. `content` is a string that is
+  not blank.
 - All contents together are at most 32 KiB of UTF-8
   (`413 payload_too_large`).
 - `maxTokens` is 1 to 4,096, default 1,024.
