@@ -73,7 +73,8 @@ export function createNotFoundHandler(storeFor) {
       isDirectoryCandidate &&
       (await store.exists(prefix + objectPath(`${path}/index.html`)))
     ) {
-      const query = request.querystring ? `?${request.querystring}` : "";
+      const asked = sent("x-dropsite-query");
+      const query = asked ? `?${asked}` : "";
       return answer("308", "Permanent Redirect", {
         Location: `/${encodePath(path)}/${query}`,
       });

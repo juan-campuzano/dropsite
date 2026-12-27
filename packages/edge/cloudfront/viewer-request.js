@@ -115,6 +115,7 @@ async function handler(event) {
   delete headers["x-dropsite-client-ip"];
   delete headers["x-dropsite-visibility"];
   delete headers["x-dropsite-path"];
+  delete headers["x-dropsite-query"];
 
   const name = siteName(headers.host);
   if (!name) return notFound();
@@ -164,7 +165,11 @@ async function handler(event) {
   if (!site.v) return notFound();
 
   headers["x-dropsite-visibility"] = header(site.pub ? "public" : "private");
-  // The not-found function needs the path as it was asked for.
+  // S3 must not see the query string, which it would read as its own
+  // parameters. The not-found function needs it, and the path as asked for.
+  const query = queryString(request.querystring).slice(1);
+  if (query) headers["x-dropsite-query"] = header(query);
+  request.querystring = {};
   headers["x-dropsite-path"] = header(encodePath(path.slice(1)));
   let file = path.slice(1);
   if (file === "" || file.endsWith("/")) file += "index.html";

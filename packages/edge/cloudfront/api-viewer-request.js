@@ -6,6 +6,7 @@ function handler(event) {
   delete request.headers["x-dropsite-host"];
   delete request.headers["x-dropsite-visibility"];
   delete request.headers["x-dropsite-path"];
+  delete request.headers["x-dropsite-query"];
   request.headers["x-dropsite-client-ip"] = { value: event.viewer.ip };
   return request;
 }
