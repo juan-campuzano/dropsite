@@ -24,7 +24,7 @@ async function start(): Promise<AwsApp> {
 
 const lambda = lazyApp(start, createJsonLogger());
 
-export const handler = streamHandle({
+export const handler: ReturnType<typeof streamHandle> = streamHandle({
   fetch: lambda.fetch,
 } as unknown as Hono);
 
