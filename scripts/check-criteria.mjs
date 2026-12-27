@@ -9,19 +9,9 @@ import { join, relative } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
 const MILESTONES = ["milestone-1", "milestone-2", "milestone-3", "milestone-4"];
-// Criteria whose test lands with a later issue. Empty this list as they land.
-const PENDING = new Map(
-  Object.entries({
-    "#91": range("M4-APP", 3, 8),
-  }).flatMap(([issue, list]) => list.map((id) => [id, issue])),
-);
-
-function range(area, from, to) {
-  return Array.from(
-    { length: to - from + 1 },
-    (_, i) => `${area}-${String(from + i).padStart(3, "0")}`,
-  );
-}
+// Criteria whose test lands with a later issue, as [id, "#issue"] pairs.
+// Empty this list as they land.
+const PENDING = new Map([]);
 
 const ids = MILESTONES.flatMap((m) =>
   [
@@ -54,7 +44,7 @@ for (const file of sources) {
   // A test or describe title, or a script step, that starts with the ID
   // ("M2-X-001 ..."), or names several ("M2-X-001, M2-X-002 and M2-X-003 ...").
   for (const m of text.matchAll(
-    /(?:test\(|test\.(?:skipIf|runIf)\([^)]*\)\(|describe\(|step )\s*["'`]((?:M\d-[A-Z-]+-\d{3}(?: and |, )?)+)/g,
+    /(?:test\(|testWidgets\(|test\.(?:skipIf|runIf)\([^)]*\)\(|describe\(|step )\s*["'`]((?:M\d-[A-Z-]+-\d{3}(?: and |, )?)+)/g,
   )) {
     for (const id of m[1].match(/M\d-[A-Z-]+-\d{3}/g)) {
       if (!covered.has(id)) covered.set(id, new Set());

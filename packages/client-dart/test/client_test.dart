@@ -117,4 +117,18 @@ void main() {
       expect(() => signIn.codeFrom(bad), throwsFormatException, reason: bad);
     }
   });
+
+  test('a connection that fails in another way is a network error', () async {
+    final client = DropsiteClient(
+      Uri.parse('https://api.example.com'),
+      httpClient: MockClient((_) async => throw Exception('bad certificate')),
+    );
+    await expectLater(
+      client.me(),
+      throwsA(
+        isA<DropsiteException>().having((e) => e.code, 'code', 'network_error'),
+      ),
+    );
+    expect(await client.healthy(), isFalse);
+  });
 }

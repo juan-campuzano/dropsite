@@ -105,6 +105,60 @@ describe("archive deploys", () => {
     ).toBe("too_many_files");
   });
 
+  test("too many entries are refused before the paths are looked at", async () => {
+    const skipped = Array.from({ length: 50 }, (_, i) =>
+      file(`node_modules/${i}`),
+    );
+    expect(
+      await refusal([file("a"), ...skipped], { maxFilesPerDeploy: 1 }),
+    ).toEqual(["invalid_archive", "too_many_entries"]);
+    const deep = `${"d/".repeat(500)}f`;
+    expect(
+      (await refusal([file("a"), file(deep)], { maxFilesPerDeploy: 1 }))[0],
+    ).toBe("too_many_files");
+  });
+
+  test("a file that is also a folder is found among similar names", async () => {
+    const names = ["a", "a-b", "a.b", "a0", "a/b"];
+    expect(await refusal(names.map((name) => file(name)))).toEqual([
+      "invalid_archive",
+      "conflicting_paths",
+    ]);
+    expect(
+      (await unpack(names.slice(0, 4).map((n) => file(n)))).files,
+    ).toHaveLength(4);
+  });
+
+  test("links among the files that are left out do not matter", async () => {
+    const link = { content: "/etc", mode: 0o120777 };
+    const { paths } = await unpack([
+      file("index.html"),
+      { name: "node_modules/.bin/vite", ...link },
+      { name: ".venv", ...link },
+    ]);
+    expect(paths).toEqual(["index.html"]);
+  });
+
+  test("several files are stored at once, and all before a failure is told", async () => {
+    let running = 0;
+    let most = 0;
+    let done = 0;
+    const files = Array.from({ length: 40 }, (_, i) => file(`f${i}`));
+    await expect(
+      unpackArchive(zip(files), DEFAULT_LIMITS, async (_hash, content) => {
+        most = Math.max(most, ++running);
+        // Slower than reading the next file.
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        running--;
+        done++;
+        if (content.toString() === "f3") throw new Error("disk full");
+      }),
+    ).rejects.toThrow("disk full");
+    expect(most).toBe(16);
+    expect(running).toBe(0);
+    expect(done).toBeLessThan(40);
+  });
+
   test("what is not a zip is refused", async () => {
     await expect(
       unpackArchive(

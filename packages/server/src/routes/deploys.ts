@@ -145,11 +145,18 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
     const live = new Set(
       (await storage.listLiveFiles(site)).map((f) => `${f.hash}:${f.size}`),
     );
+    // Also what an attempt that ran out of time staged, so a retry gets on.
+    const staged = new Set(
+      (await storage.listStagedBlobs(site, deploy.id)).map(
+        (f) => `${f.hash}:${f.size}`,
+      ),
+    );
     const files = await unpackArchive(
       zip,
       config.limits,
       async (hash, data) => {
-        if (!live.has(`${hash}:${data.byteLength}`))
+        const key = `${hash}:${data.byteLength}`;
+        if (!live.has(key) && !staged.has(key))
           await storage.stageBlob(site, deploy.id, hash, data);
       },
     );

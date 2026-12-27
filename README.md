@@ -63,7 +63,7 @@ dropsite rm my-site     # delete a site
 packages/
   sdk/            browser script: db, ai, files, realtime, auth
   cli/            login, init, deploy, ls, rm (+ optional MCP server)
-  client-dart/    Dart client generated from spec/, used by the mobile app
+  client-dart/    Dart client for the API, used by the mobile app
   server/         Hono core: routes, quotas, per-site tokens, adapter interfaces
   edge/           edge function (CloudFront Function; Workers / Caddy equivalents later)
   adapters/       storage-s3, storage-fs, db-postgrest, db-postgres, auth-better-auth,

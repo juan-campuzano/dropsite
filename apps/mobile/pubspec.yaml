@@ -4,10 +4,22 @@ version: 0.0.1+1
 publish_to: none
 
 environment:
-  sdk: ^3.5.0
+  sdk: ^3.13.0
 
 dependencies:
   flutter:
     sdk: flutter
   dropsite_client:
     path: ../../packages/client-dart
+  material_ui: ^1.14.0
+  flutter_web_auth_2: ^6.1.0
+  flutter_secure_storage: ^11.2.0
+  file_picker: ^13.6.3
+  qr_flutter: ^4.1.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  http: ^1.7.0
+
+flutter:
+  uses-material-design: true

@@ -23,6 +23,11 @@ const SKIPPED_NAMES = new Set([
 /** Not deployed from the root of the site. */
 const ROOT_SKIPPED_NAMES = new Set(["AGENTS.md", "CLAUDE.md"]);
 
+/** Entries an archive may list, ignored ones included, per file it may hold. */
+const ENTRIES_PER_FILE = 50;
+/** Files handed to the store at once. */
+const PARALLEL_STORES = 16;
+
 const TYPE_MASK = 0o170000;
 const REGULAR = 0o100000;
 const DIRECTORY = 0o040000;
@@ -50,7 +55,14 @@ function open(zip: Buffer): Promise<ZipFile> {
   });
 }
 
-function entries(file: ZipFile): Promise<Entry[]> {
+function entries(file: ZipFile, limits: Limits): Promise<Entry[]> {
+  // Checked before any is read: a huge list would fill the memory.
+  const max = limits.maxFilesPerDeploy * ENTRIES_PER_FILE;
+  if (file.entryCount > max)
+    throw invalidArchive(
+      "too_many_entries",
+      `The archive lists ${file.entryCount} entries; the limit is ${max}.`,
+    );
   return new Promise((resolve, reject) => {
     const found: Entry[] = [];
     file.on("error", reject);
@@ -107,6 +119,9 @@ function select(all: Entry[], limits: Limits): Kept[] {
     const path = directory ? name.slice(0, -1) : name;
     const problem = checkPath(path, limits);
     if (problem !== null) throw invalidPath(name.slice(0, 1024), problem);
+    // What is left out anyway may be anything, such as the links that
+    // package managers make in node_modules/.
+    if (ignored(path.split("/")) || ROOT_SKIPPED_NAMES.has(path)) continue;
     const type = (entry.externalFileAttributes >>> 16) & TYPE_MASK;
     if (type !== 0 && type !== REGULAR && type !== DIRECTORY)
       throw invalidArchive(
@@ -114,7 +129,6 @@ function select(all: Entry[], limits: Limits): Kept[] {
         `${path} is a symbolic link or another special file.`,
       );
     if (directory || type === DIRECTORY) continue;
-    if (ignored(path.split("/")) || ROOT_SKIPPED_NAMES.has(path)) continue;
     // Bit 0 is encryption, bit 6 strong encryption.
     if (entry.generalPurposeBitFlag & 0x41)
       throw invalidArchive("encrypted", `${path} is encrypted.`);
@@ -139,6 +153,19 @@ function select(all: Entry[], limits: Limits): Kept[] {
     }));
   }
   kept = kept.filter((file) => !ignoredAt(file.path));
+  // Before the checks below, which work on every path.
+  if (kept.length > limits.maxFilesPerDeploy)
+    throw new ApiError(
+      "too_many_files",
+      `The archive has ${kept.length} files; the limit is ${limits.maxFilesPerDeploy}.`,
+      {
+        details: {
+          limit: "maxFilesPerDeploy",
+          max: limits.maxFilesPerDeploy,
+          actual: kept.length,
+        },
+      },
+    );
 
   const files = new Set<string>();
   for (const { path } of kept) {
@@ -152,30 +179,20 @@ function select(all: Entry[], limits: Limits): Kept[] {
       );
     files.add(path);
   }
-  for (const path of files) {
-    const segments = path.split("/");
-    for (let i = 1; i < segments.length; i++) {
-      if (files.has(segments.slice(0, i).join("/")))
-        throw invalidArchive(
-          "conflicting_paths",
-          `${path} is inside something that is also a file.`,
-        );
+  // With "/" sorting before every other character, whatever is inside a path
+  // comes right after it. One pass, however deep the paths are.
+  const sorted = [...files].map((path) => path.replaceAll("/", "\0")).sort();
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i]!.startsWith(`${sorted[i - 1]}\0`)) {
+      const path = sorted[i]!.replaceAll("\0", "/");
+      throw invalidArchive(
+        "conflicting_paths",
+        `${path} is inside something that is also a file.`,
+      );
     }
   }
   if (kept.length === 0)
     throw invalidArchive("no_files", "The archive holds no file to deploy.");
-  if (kept.length > limits.maxFilesPerDeploy)
-    throw new ApiError(
-      "too_many_files",
-      `The archive has ${kept.length} files; the limit is ${limits.maxFilesPerDeploy}.`,
-      {
-        details: {
-          limit: "maxFilesPerDeploy",
-          max: limits.maxFilesPerDeploy,
-          actual: kept.length,
-        },
-      },
-    );
   return kept;
 }
 
@@ -246,22 +263,35 @@ export async function unpackArchive(
     invalidArchive("not_a_zip", "The upload is not a readable zip file.");
   try {
     const file = await open(buffer);
-    const kept = select(await entries(file), limits);
+    const kept = select(await entries(file, limits), limits);
     const files: SiteFile[] = [];
     const stored = new Set<string>();
+    const storing = new Set<Promise<void>>();
+    let failed: StoreFailed | undefined;
     let unpacked = 0;
-    for (const item of kept) {
-      const content = await read(file, item, limits, unpacked);
-      unpacked += content.length;
-      const hash = createHash("sha256").update(content).digest("hex");
-      files.push({ path: item.path, hash, size: content.length });
-      if (stored.has(hash)) continue;
-      stored.add(hash);
-      await store(hash, content).catch((error: unknown) => {
-        // The store failing is not the archive's fault.
-        throw new StoreFailed(error);
-      });
+    try {
+      for (const item of kept) {
+        const content = await read(file, item, limits, unpacked);
+        unpacked += content.length;
+        const hash = createHash("sha256").update(content).digest("hex");
+        files.push({ path: item.path, hash, size: content.length });
+        if (stored.has(hash)) continue;
+        stored.add(hash);
+        while (storing.size >= PARALLEL_STORES) await Promise.race(storing);
+        if (failed) break;
+        const task: Promise<void> = store(hash, content)
+          .catch((error: unknown) => {
+            // The store failing is not the archive's fault.
+            failed ??= new StoreFailed(error);
+          })
+          .finally(() => void storing.delete(task));
+        storing.add(task);
+      }
+    } finally {
+      // Nothing is left writing once the caller lets go of the site.
+      await Promise.all(storing);
     }
+    if (failed) throw failed;
     return files;
   } catch (error) {
     if (error instanceof ApiError) throw error;

@@ -40,8 +40,11 @@ Uploading one archive works better from a phone than hundreds of files.
 
 Rules for the archive:
 
-- A zip with stored or deflated entries. Encrypted entries, symbolic links and
-  other special files are `400 invalid_archive` (`details.reason`).
+- A zip with stored or deflated entries. Among the entries to deploy, encrypted
+  ones, symbolic links and other special files are `400 invalid_archive`
+  (`details.reason`).
+- At most 50 entries for each file a deploy may have (100,000 by default),
+  ignored ones included (`400 invalid_archive`).
 - Entries the CLI would not deploy are ignored: `.git/`, `node_modules/`, dot
   names (except `.well-known` at the root), `dropsite.json`, `.DS_Store`,
   `Thumbs.db`, `AGENTS.md` and `CLAUDE.md` at the root, and also `__MACOSX/`.
