@@ -37,6 +37,11 @@ export interface Limits {
   writesPerMinute: number;
   anonymousReadsPerMinute: number;
   deviceStartsPerHour: number;
+
+  // Milestone 4 (spec/milestone-4/limits-and-errors.md).
+  aiTokensPerUserPerDay: number;
+  aiTokensPerDay: number;
+  aiCallsPerMinute: number;
 }
 
 const MiB = 1024 * 1024;
@@ -74,4 +79,8 @@ export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
   writesPerMinute: 60,
   anonymousReadsPerMinute: 300,
   deviceStartsPerHour: 10,
+
+  aiTokensPerUserPerDay: 50_000,
+  aiTokensPerDay: 500_000,
+  aiCallsPerMinute: 10,
 });

@@ -1,5 +1,7 @@
 # @dropsite/conformance
 
+In the Docker run, `fake-ai.mjs` stands in for the AI model.
+
 The acceptance criteria of milestones 1 and 2
 ([milestone 1](../../spec/milestone-1/acceptance.md),
 [milestone 2](../../spec/milestone-2/acceptance.md)), and the live ones of
@@ -37,6 +39,8 @@ restarts the server with each profile's settings and runs the suite with
 | `small`        | 5 documents and 2 collections per site, 5 writes per minute, 1,000 upload bytes per site | DB-011, 012, 013, FILES-005 (bytes)                                                                  |
 | `publishing`   | everyone may publish, 1 user file per site                                               | ACCT-011, FILES-005 (count)                                                                          |
 | `closed`       | sign-up closed                                                                           | ACCT-002                                                                                             |
+| `ai-off`       | no AI provider                                                                           | M4-AI-004                                                                                            |
+| `ai-budget`    | none; runs after every other AI criterion                                                | M4-AI-006 (uses up the instance's AI budget for the day)                                             |
 | `live`         | none; AWS only                                                                           | M3 live criteria (`test/aws-live.test.ts`)                                                           |
 | `limits`       | none; runs last                                                                          | ACCT-003, 004, DEVICE-001 to 005, 007 to 009: they use up per-IP limits that persist across restarts |
 

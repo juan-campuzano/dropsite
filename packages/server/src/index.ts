@@ -24,5 +24,5 @@ export type { EdgeCheckDependencies } from "./edge-check.js";
 export * from "./documents.js";
 export { expirePendingFiles } from "./routes/files.js";
 export * from "./edge-origin.js";
-export { runMaintenance } from "./maintenance.js";
+export { deleteOldAiUsage, runMaintenance } from "./maintenance.js";
 export type { MaintenanceDependencies } from "./maintenance.js";

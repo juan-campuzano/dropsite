@@ -26,6 +26,10 @@ export default tseslint.config(
     },
   },
   {
+    files: ["packages/conformance/fake-ai.mjs"],
+    languageOptions: { globals: { URL: "readonly", process: "readonly" } },
+  },
+  {
     files: ["scripts/**/*.mjs"],
     languageOptions: {
       globals: { URL: "readonly", console: "readonly", process: "readonly" },

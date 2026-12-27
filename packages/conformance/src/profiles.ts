@@ -46,6 +46,10 @@ export const PROFILES = {
     DROPSITE_RESERVED_NAMES: "medium",
     DROPSITE_SIGNUP: "closed",
   },
+  // M4-AI-004: no AI provider configured.
+  "ai-off": { DROPSITE_RESERVED_NAMES: "medium" },
+  // M4-AI-006 uses up the instance's AI budget for the day.
+  "ai-budget": { DROPSITE_RESERVED_NAMES: "medium" },
   // The criteria only a real AWS deployment has (test/aws-live.test.ts).
   live: { DROPSITE_RESERVED_NAMES: "medium" },
   // Criteria that use up per-client-IP limits nobody can configure (device

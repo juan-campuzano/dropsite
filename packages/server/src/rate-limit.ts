@@ -117,6 +117,14 @@ export function createRateLimiter(
         60,
         "writesPerMinute",
       ),
+    /** AI calls: per user, per site, per minute (spec/milestone-4/limits-and-errors.md). */
+    ai: (userId: string, siteId: string) =>
+      hit(
+        `ai:${userId}:${siteId}`,
+        limits.aiCallsPerMinute,
+        60,
+        "aiCallsPerMinute",
+      ),
     /** Reads without a token on public sites: per client IP, per minute. */
     anonymousRead: (ip: string) =>
       hit(

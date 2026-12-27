@@ -1,4 +1,5 @@
 import type {
+  AiUsageKey,
   AccountTokenRecord,
   AddInviteResult,
   AuthorizationCodeRecord,
@@ -44,6 +45,7 @@ function publicSite(site: StoredSite): SiteRecord {
     createdAt: site.createdAt,
     liveDeployId: site.liveDeployId,
     lastDeployedAt: site.lastDeployedAt,
+    ai: site.ai,
   };
 }
 
@@ -66,6 +68,10 @@ export function createMemoryRegistry(): Registry {
   const sites: StoredSite[] = [];
   const deploys: StoredDeploy[] = [];
   const counters = new Map<string, number>();
+  const aiUsage = new Map<string, number>();
+  const aiInstanceUsage = new Map<string, number>();
+  const usageKey = (key: AiUsageKey) =>
+    `${key.day} ${key.siteId} ${key.userId}`;
   let nextKey = 1;
   let nextSeq = 1;
 
@@ -160,6 +166,7 @@ export function createMemoryRegistry(): Registry {
         lastDeployedAt: null,
         deletedAt: null,
         cooldownUntil: null,
+        ai: false,
       };
       sites.push(site);
       return { kind: "created", site: publicSite(site) };
@@ -437,6 +444,51 @@ export function createMemoryRegistry(): Registry {
         userId: code.decision.userId,
         clientName: code.clientName,
       };
+    },
+
+    async setSiteAi(name, ai) {
+      const site = liveSite(name);
+      if (!site) return null;
+      site.ai = ai;
+      return publicSite(site);
+    },
+
+    async reserveAiTokens(key, { tokens, maxUser, maxInstance }) {
+      const id = usageKey(key);
+      const user = aiUsage.get(id) ?? 0;
+      const instance = aiInstanceUsage.get(key.day) ?? 0;
+      if (user + tokens > maxUser) return { kind: "over", budget: "user" };
+      if (instance + tokens > maxInstance)
+        return { kind: "over", budget: "instance" };
+      aiUsage.set(id, user + tokens);
+      aiInstanceUsage.set(key.day, instance + tokens);
+      return { kind: "reserved" };
+    },
+
+    async adjustAiTokens(key, delta) {
+      const id = usageKey(key);
+      const user = aiUsage.get(id);
+      if (user !== undefined) aiUsage.set(id, Math.max(0, user + delta));
+      const instance = aiInstanceUsage.get(key.day);
+      if (instance !== undefined)
+        aiInstanceUsage.set(key.day, Math.max(0, instance + delta));
+    },
+
+    async getAiUsage({ day, siteId, userId }) {
+      let site = 0;
+      for (const [id, tokens] of aiUsage)
+        if (id.startsWith(`${day} ${siteId} `)) site += tokens;
+      return {
+        user: aiUsage.get(usageKey({ day, siteId, userId })) ?? 0,
+        site,
+      };
+    },
+
+    async deleteAiUsageBefore(day) {
+      for (const id of aiUsage.keys())
+        if (id.slice(0, 10) < day) aiUsage.delete(id);
+      for (const key of aiInstanceUsage.keys())
+        if (key < day) aiInstanceUsage.delete(key);
     },
 
     async hitRateLimit(key, { now, windowSeconds }) {

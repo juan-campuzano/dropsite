@@ -1,15 +1,33 @@
 #!/usr/bin/env node
 // Checks the milestones' first exit criterion: every acceptance criterion in
-// spec/milestone-{1,2,3}/acceptance.md has a test whose title starts with its
-// ID. Searches test files (*.test.ts) in packages/ and deploy/aws, and the
-// steps of the scripts in deploy/docker and deploy/aws.
+// spec/milestone-{1,2,3,4}/acceptance.md has a test whose title starts with its
+// ID. Searches test files (*.test.ts and Dart *_test.dart) in packages/, apps/
+// and deploy/aws, and the steps of the scripts in deploy/docker and
+// deploy/aws.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
-const MILESTONES = ["milestone-1", "milestone-2", "milestone-3"];
+const MILESTONES = ["milestone-1", "milestone-2", "milestone-3", "milestone-4"];
 // Criteria whose test lands with a later issue. Empty this list as they land.
-const PENDING = new Map();
+const PENDING = new Map(
+  Object.entries({
+    "#85": ["M4-AI-013", "M4-CLI-001"],
+    "#86": ["M4-AI-015", "M4-AI-016"],
+    "#87": [...range("M4-RT", 1, 10), "M4-CLI-002", "M4-CLI-003"],
+    "#88": range("M4-RT", 11, 13),
+    "#89": [...range("M4-APPAUTH", 1, 5), ...range("M4-ZIP", 1, 6)],
+    "#90": range("M4-APP", 1, 2),
+    "#91": range("M4-APP", 3, 8),
+  }).flatMap(([issue, list]) => list.map((id) => [id, issue])),
+);
+
+function range(area, from, to) {
+  return Array.from(
+    { length: to - from + 1 },
+    (_, i) => `${area}-${String(from + i).padStart(3, "0")}`,
+  );
+}
 
 const ids = MILESTONES.flatMap((m) =>
   [
@@ -29,10 +47,11 @@ function walk(dir) {
     if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
     const path = join(dir, entry.name);
     if (entry.isDirectory()) walk(path);
-    else if (entry.name.endsWith(".test.ts")) sources.push(path);
+    else if (/(\.test\.ts|_test\.dart)$/.test(entry.name)) sources.push(path);
   }
 }
 walk(join(root, "packages"));
+walk(join(root, "apps"));
 walk(join(root, "deploy/aws/test"));
 
 const covered = new Map();

@@ -36,7 +36,20 @@ export interface Config {
   mail: { smtpUrl: string; from: string } | null;
   /** Port of the edge-check endpoint, only on the internal network. */
   internalPort: number;
+
+  // Milestone 4 (spec/milestone-4/deploy.md).
+  /** The AI provider the operator configured, or null for no AI. */
+  ai: AiConfig | null;
 }
+
+export type AiConfig =
+  | {
+      provider: "openai-compatible";
+      model: string;
+      baseUrl: string;
+      apiKey: string | undefined;
+    }
+  | { provider: "bedrock"; model: string };
 
 export interface OAuthClient {
   clientId: string;
@@ -79,6 +92,10 @@ const LIMIT_SETTINGS: ReadonlyArray<[string, keyof Limits]> = [
   ["DROPSITE_EDGE_SESSION_SECONDS", "edgeSessionSeconds"],
   ["DROPSITE_RATE_WRITES_PER_MINUTE", "writesPerMinute"],
   ["DROPSITE_RATE_ANONYMOUS_PER_MINUTE", "anonymousReadsPerMinute"],
+  // Milestone 4 (spec/milestone-4/limits-and-errors.md).
+  ["DROPSITE_AI_TOKENS_PER_USER_PER_DAY", "aiTokensPerUserPerDay"],
+  ["DROPSITE_AI_TOKENS_PER_DAY", "aiTokensPerDay"],
+  ["DROPSITE_RATE_AI_PER_MINUTE", "aiCallsPerMinute"],
 ];
 
 /** Settings that may be 0 (for example a cooldown of 0 days in tests). */
@@ -140,6 +157,29 @@ function readAuthSecret(env: Env, uploadSecret: string): string {
 }
 
 type Env = Record<string, string | undefined>;
+
+function readAi(env: Env): AiConfig | null {
+  const provider = readChoice(
+    env,
+    "DROPSITE_AI_PROVIDER",
+    ["none", "openai-compatible", "bedrock"] as const,
+    "none",
+  );
+  if (provider === "none") return null;
+  const model = env.DROPSITE_AI_MODEL?.trim();
+  if (!model)
+    throw new ConfigError(
+      `DROPSITE_AI_MODEL is not set, but DROPSITE_AI_PROVIDER is ${provider}.`,
+    );
+  if (provider === "bedrock") return { provider, model };
+  const baseUrl = env.DROPSITE_AI_BASE_URL?.trim().replace(/\/+$/, "");
+  if (!baseUrl || !/^https?:\/\/[^/]/.test(baseUrl) || !URL.canParse(baseUrl))
+    throw new ConfigError(
+      "DROPSITE_AI_BASE_URL must be the provider's http:// or https:// base URL, for example http://ollama:11434/v1.",
+    );
+  const apiKey = env.DROPSITE_AI_API_KEY?.trim() || undefined;
+  return { provider, model, baseUrl, apiKey };
+}
 
 function isLocalHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
@@ -313,6 +353,7 @@ export function loadConfig(env: Env = process.env): Config {
     oauth: { github: oauthClient(github), google: oauthClient(google) },
     mail: smtp ? { smtpUrl: smtp[0], from: smtp[1] } : null,
     internalPort: readInteger(env, "DROPSITE_INTERNAL_PORT", 3001, false),
+    ai: readAi(env),
   };
 }
 

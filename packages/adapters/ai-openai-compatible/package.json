@@ -2,11 +2,19 @@
   "name": "@dropsite/adapter-ai-openai-compatible",
   "version": "0.0.0",
   "private": true,
-  "description": "dropsite AI adapter for any OpenAI-compatible API (including Ollama) (placeholder).",
+  "description": "dropsite AI adapter for any OpenAI-compatible API (including Ollama).",
   "license": "MIT",
   "type": "module",
   "main": "src/index.ts",
   "dependencies": {
     "@dropsite/server": "workspace:*"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "vitest": "^4.1.12"
   }
 }

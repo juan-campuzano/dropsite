@@ -67,6 +67,7 @@ interface SiteRow {
   created_at: Date;
   live_deploy_id: string | null;
   last_deployed_at: Date | null;
+  ai: boolean;
 }
 interface DeployRow {
   id: string;
@@ -99,6 +100,7 @@ const toSite = (row: SiteRow): SiteRecord => ({
   createdAt: row.created_at.toISOString(),
   liveDeployId: row.live_deploy_id,
   lastDeployedAt: iso(row.last_deployed_at),
+  ai: row.ai,
 });
 
 const toDeploy = (row: DeployRow): DeployRecord => ({
@@ -131,7 +133,7 @@ const toAccountToken = (row: TokenRow): AccountTokenRecord => ({
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const SITE_COLUMNS =
-  "id, name, owner_id, visibility, created_at, live_deploy_id, last_deployed_at";
+  "id, name, owner_id, visibility, created_at, live_deploy_id, last_deployed_at, ai";
 const DEPLOY_COLUMNS =
   "d.id, d.seq, s.name AS site_name, d.status, d.created_by, d.created_at, d.expires_at, d.finalized_at, d.files";
 
@@ -779,6 +781,86 @@ export function createPostgresRegistry(
           clientName: row.client_name,
         };
       });
+    },
+
+    async setSiteAi(name, ai) {
+      const { rows } = await pool.query<SiteRow>(
+        `UPDATE sites SET ai = $2 WHERE name = $1 AND deleted_at IS NULL
+         RETURNING ${SITE_COLUMNS}`,
+        [name, ai],
+      );
+      return rows[0] ? toSite(rows[0]) : null;
+    },
+
+    // The user's row is always locked before the day's instance row, so
+    // concurrent reservations cannot deadlock.
+    async reserveAiTokens(key, { tokens, maxUser, maxInstance }) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query(
+          `INSERT INTO ai_usage (day, site_id, user_id, tokens) VALUES ($1, $2, $3, 0)
+           ON CONFLICT (day, site_id, user_id) DO NOTHING`,
+          [key.day, key.siteId, key.userId],
+        );
+        const user = await client.query(
+          `UPDATE ai_usage SET tokens = tokens + $4
+           WHERE day = $1 AND site_id = $2 AND user_id = $3 AND tokens + $4 <= $5`,
+          [key.day, key.siteId, key.userId, tokens, maxUser],
+        );
+        if (!user.rowCount) {
+          await client.query("ROLLBACK");
+          return { kind: "over", budget: "user" };
+        }
+        await client.query(
+          "INSERT INTO ai_instance_usage (day, tokens) VALUES ($1, 0) ON CONFLICT (day) DO NOTHING",
+          [key.day],
+        );
+        const instance = await client.query(
+          "UPDATE ai_instance_usage SET tokens = tokens + $2 WHERE day = $1 AND tokens + $2 <= $3",
+          [key.day, tokens, maxInstance],
+        );
+        if (!instance.rowCount) {
+          await client.query("ROLLBACK");
+          return { kind: "over", budget: "instance" };
+        }
+        await client.query("COMMIT");
+        return { kind: "reserved" };
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async adjustAiTokens(key, delta) {
+      await transaction(async (client) => {
+        await client.query(
+          `UPDATE ai_usage SET tokens = greatest(tokens + $4, 0)
+           WHERE day = $1 AND site_id = $2 AND user_id = $3`,
+          [key.day, key.siteId, key.userId, delta],
+        );
+        await client.query(
+          "UPDATE ai_instance_usage SET tokens = greatest(tokens + $2, 0) WHERE day = $1",
+          [key.day, delta],
+        );
+      });
+    },
+
+    async getAiUsage({ day, siteId, userId }) {
+      const { rows } = await pool.query<{ user: string; site: string }>(
+        `SELECT coalesce(sum(tokens) FILTER (WHERE user_id = $3), 0) AS user,
+                coalesce(sum(tokens), 0) AS site
+           FROM ai_usage WHERE day = $1 AND site_id = $2`,
+        [day, siteId, userId],
+      );
+      return { user: Number(rows[0]!.user), site: Number(rows[0]!.site) };
+    },
+
+    async deleteAiUsageBefore(day) {
+      await pool.query("DELETE FROM ai_usage WHERE day < $1", [day]);
+      await pool.query("DELETE FROM ai_instance_usage WHERE day < $1", [day]);
     },
 
     async hitRateLimit(key, { now, windowSeconds }) {
