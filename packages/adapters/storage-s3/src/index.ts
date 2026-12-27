@@ -13,3 +13,4 @@ export type {
   PresignRequest,
   StoredObject,
 } from "./stores.js";
+export { createKvsEdgeStore, createS3ObjectStore } from "./aws.js";
