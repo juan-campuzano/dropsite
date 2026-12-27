@@ -135,6 +135,30 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     rateLimits,
   } = deps;
 
+  /**
+   * Runs `fn` under the site's lock, only if the name still is the incarnation
+   * `id`: nothing is written for a site deleted or claimed again while the
+   * request waited.
+   */
+  const whileCurrent = <T>(
+    name: string,
+    id: string,
+    fn: (current: SiteRecord) => Promise<T>,
+  ): Promise<T | null> =>
+    siteLock(name, async () => {
+      const current = await registry.getSite(name);
+      return current?.id === id ? fn(current) : null;
+    });
+
+  /**
+   * Gives the edge the registry's visibility. Also done when nothing changes,
+   * so a retry repairs an edge write that failed.
+   */
+  const writeEdge = (name: string, id: string) =>
+    whileCurrent(name, id, (current) =>
+      storage.setVisibility(name, current.visibility, current.id),
+    );
+
   api.get("/sites", async (c) => {
     await rateLimits.request(c);
     const sites = await registry.listSitesByOwner(c.get("user").id);
@@ -181,11 +205,10 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     });
     switch (result.kind) {
       case "created":
-        await siteLock(name, () =>
-          storage.setVisibility(name, result.site.visibility, result.site.id),
-        );
+        await writeEdge(name, result.site.id);
         return c.json(siteJson(result.site, config), 201);
       case "existing":
+        await writeEdge(name, result.site.id);
         return c.json(siteJson(result.site, config), 200);
       case "taken":
         throw new ApiError("site_name_taken", `"${name}" is already taken.`, {
@@ -230,12 +253,14 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     const visibility = parseVisibilityUpdate(
       await readJsonBody(c, config.limits.maxRequestBodyBytes),
     );
-    if (visibility === site.visibility)
+    if (visibility === site.visibility) {
+      await writeEdge(site.name, site.id);
       return c.json(siteJson(site, config), 200);
+    }
     // Opening up: the registry first, then the edge. Restricting: the edge
     // first. Either way the edge never serves the site more openly than the
     // registry allows.
-    const updated = await siteLock(site.name, async () => {
+    const updated = await whileCurrent(site.name, site.id, async () => {
       if (visibility === "public") {
         const record = await registry.setSiteVisibility(site.name, visibility);
         if (record) await storage.setVisibility(site.name, visibility, site.id);
@@ -266,7 +291,7 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     // The registry first: once the site is gone there, no finalize can make a
     // new version live. Then the files stop being served, before the 204.
     // The lock keeps a finalize of this site from running in between.
-    const deleted = await siteLock(site.name, async () => {
+    const deleted = await whileCurrent(site.name, site.id, async () => {
       if (!(await registry.deleteSite(site.name, { now, cooldownUntil })))
         return false;
       await storage.removeSite(site.name);
