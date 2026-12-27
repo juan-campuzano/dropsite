@@ -111,7 +111,12 @@ export async function subscriber(
   const events = () =>
     connection.messages
       .filter((m) => m.type === "data")
-      .map((m) => ({ from: labels.get(m.id)!, event: JSON.parse(m.event) }));
+      // AppSync may batch events in an array; realtime-ws sends one string.
+      .flatMap((m) =>
+        [m.event]
+          .flat()
+          .map((e) => ({ from: labels.get(m.id)!, event: JSON.parse(e) })),
+      );
 
   return {
     issued,

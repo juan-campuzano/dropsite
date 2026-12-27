@@ -87,6 +87,12 @@ export DROPSITE_SETTINGS='{"DROPSITE_SIGNUP":"closed"}'
 
 Without SMTP, verify emails and reset passwords with `./admin.sh`.
 
+### Realtime
+
+The stack creates an AppSync Events API: pages subscribe to it with a ticket
+from the API, and only the API function may publish. To turn live updates off,
+set `DROPSITE_REALTIME` to `off` in `DROPSITE_SETTINGS`.
+
 ### AI
 
 The API calls Amazon Bedrock with its own IAM role, so there is no key to

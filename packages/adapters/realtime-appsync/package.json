@@ -2,11 +2,20 @@
   "name": "@dropsite/adapter-realtime-appsync",
   "version": "0.0.0",
   "private": true,
-  "description": "dropsite Realtime adapter for AWS AppSync Events (placeholder).",
+  "description": "dropsite Realtime adapter for AWS AppSync Events, and its ticket authorizer.",
   "license": "MIT",
   "type": "module",
   "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
-    "@dropsite/server": "workspace:*"
+    "@dropsite/server": "workspace:*",
+    "aws4fetch": "^1.0.20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "vitest": "^4.1.12"
   }
 }

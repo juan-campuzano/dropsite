@@ -8,6 +8,7 @@ import {
   Stack,
   type StackProps,
 } from "aws-cdk-lib";
+import * as appsync from "aws-cdk-lib/aws-appsync";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
@@ -144,6 +145,65 @@ export class DropsiteStack extends Stack {
       retention: logs.RetentionDays.ONE_MONTH,
       removalPolicy: RemovalPolicy.DESTROY,
     });
+    const bundling = {
+      format: OutputFormat.ESM,
+      target: "node22",
+      // For the CommonJS dependencies in an ES module bundle.
+      banner:
+        "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
+    };
+
+    // Realtime: subscribers connect to AppSync with a ticket the API signed,
+    // and only the API publishes (spec/milestone-4/realtime.md).
+    const authorizer = new NodejsFunction(this, "RealtimeAuthorizer", {
+      entry: repository("packages/server-aws/src/authorizer.ts"),
+      handler: "handler",
+      projectRoot: repository(""),
+      depsLockFilePath: repository("pnpm-lock.yaml"),
+      runtime: lambda.Runtime.NODEJS_22_X,
+      memorySize: 256,
+      timeout: Duration.seconds(10),
+      logGroup: apiLogs,
+      environment: {
+        DROPSITE_TICKET_KEY_PARAMETER: `${SSM_PREFIX}/DROPSITE_AUTH_SECRET`,
+      },
+      bundling: { ...bundling, externalModules: ["pg-native"] },
+    });
+    authorizer.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParameter"],
+        resources: [
+          this.formatArn({
+            service: "ssm",
+            resource: "parameter",
+            resourceName: `${SSM_PREFIX.slice(1)}/DROPSITE_AUTH_SECRET`,
+          }),
+        ],
+      }),
+    );
+    const events = new appsync.EventApi(this, "Realtime", {
+      apiName: "dropsite",
+      authorizationConfig: {
+        authProviders: [
+          {
+            authorizationType: appsync.AppSyncAuthorizationType.LAMBDA,
+            lambdaAuthorizerConfig: {
+              handler: authorizer,
+              resultsCacheTtl: Duration.seconds(0),
+              validationRegex: "^ds_rt_",
+            },
+          },
+          { authorizationType: appsync.AppSyncAuthorizationType.IAM },
+        ],
+        connectionAuthModeTypes: [appsync.AppSyncAuthorizationType.LAMBDA],
+        defaultSubscribeAuthModeTypes: [
+          appsync.AppSyncAuthorizationType.LAMBDA,
+        ],
+        defaultPublishAuthModeTypes: [appsync.AppSyncAuthorizationType.IAM],
+      },
+    });
+    events.addChannelNamespace("ds");
+
     const apiFunction = (
       name: string,
       handler: string,
@@ -161,18 +221,16 @@ export class DropsiteStack extends Stack {
         environment: {
           ...settings,
           DROPSITE_API_ORIGIN: `https://${apiHost}`,
+          DROPSITE_APPSYNC_HTTP_DOMAIN: events.httpDns,
+          DROPSITE_APPSYNC_REALTIME_DOMAIN: events.realtimeDns,
           DROPSITE_APPS_DOMAIN: appsDomain,
           DROPSITE_BUCKET: bucket.bucketName,
           DROPSITE_KVS_ARN: store.keyValueStoreArn,
           DROPSITE_SSM_PREFIX: SSM_PREFIX,
         },
         bundling: {
-          format: OutputFormat.ESM,
-          target: "node22",
+          ...bundling,
           externalModules: ["pg-native"],
-          // For the CommonJS dependencies in an ES module bundle.
-          banner:
-            "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
           commandHooks: {
             beforeBundling: () => [],
             beforeInstall: () => [],
@@ -223,6 +281,7 @@ export class DropsiteStack extends Stack {
           resources: this.modelArns(settings.DROPSITE_AI_MODEL!),
         }),
       );
+    events.grantPublish(api);
     const url = api.addFunctionUrl({
       authType: lambda.FunctionUrlAuthType.NONE,
       invokeMode: lambda.InvokeMode.RESPONSE_STREAM,

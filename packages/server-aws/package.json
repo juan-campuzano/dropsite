@@ -18,6 +18,7 @@
     "@dropsite/adapter-ai-bedrock": "workspace:*",
     "@dropsite/adapter-auth-better-auth": "workspace:*",
     "@dropsite/adapter-db-postgres": "workspace:*",
+    "@dropsite/adapter-realtime-appsync": "workspace:*",
     "@dropsite/adapter-storage-s3": "workspace:*",
     "@dropsite/server": "workspace:*",
     "@dropsite/server-node": "workspace:*",
