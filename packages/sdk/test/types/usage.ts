@@ -1,5 +1,6 @@
 // Uses every member of @dropsite/sdk, type-checked by M2-SDK-012.
 import {
+  ai,
   auth,
   createDropsite,
   db,
@@ -69,4 +70,16 @@ export async function everyMember(file: File): Promise<void> {
   });
   await custom.auth.user();
   console.log(choice, got, url, one);
+}
+
+export async function everyAiMember(signal: AbortSignal): Promise<void> {
+  const stream = ai.chat([{ role: "user", content: "Hi" }], {
+    maxTokens: 10,
+    signal,
+  });
+  for await (const piece of stream) console.log(piece.length);
+  const { text, finishReason, usage } = await stream.done;
+  console.log(text, finishReason, usage?.inputTokens, await stream.text());
+  const today = await ai.usage();
+  console.log(today.enabled, today.used, today.limit, today.resetsAt);
 }

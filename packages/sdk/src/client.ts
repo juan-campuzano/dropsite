@@ -1,5 +1,7 @@
+import { chatStream } from "./ai.js";
 import { DropsiteError } from "./errors.js";
 import type {
+  AiUsage,
   Collection,
   Document,
   DocumentList,
@@ -286,6 +288,51 @@ export function createDropsite(env: DropsiteEnvironment): Dropsite {
       },
     },
     db: { collection },
+    ai: {
+      chat(messages, options = {}) {
+        return chatStream(async () => {
+          let s = await getSession();
+          // Never retried: a chat costs tokens.
+          const open = async (token: string | null) => {
+            const headers: Record<string, string> = {
+              "Content-Type": "application/json",
+              Accept: "text/event-stream, application/json",
+            };
+            if (token) headers.Authorization = `Bearer ${token}`;
+            try {
+              return await doFetch(`${s.apiUrl}/sites/${s.site}/ai/chat`, {
+                method: "POST",
+                headers,
+                credentials: "omit",
+                signal: options.signal ?? null,
+                body: JSON.stringify({
+                  messages,
+                  ...(options.maxTokens === undefined
+                    ? {}
+                    : { maxTokens: options.maxTokens }),
+                }),
+              });
+            } catch (error) {
+              throw networkError(error);
+            }
+          };
+          let res = await open(s.token);
+          if (res.status === 401 && s.token) {
+            s = await getSession(true);
+            res = await open(s.token);
+          }
+          if (!res.ok) throw await errorFrom(res);
+          return res;
+        });
+      },
+      async usage() {
+        const s = await getSession();
+        return api<AiUsage>({
+          method: "GET",
+          path: `/sites/${s.site}/ai/usage`,
+        });
+      },
+    },
     files: {
       async upload(file, options = {}) {
         const s = await getSession();

@@ -22,6 +22,8 @@ dropsite visibility                   # private (default), signed-in or public
 dropsite visibility public            # change it
 dropsite invite friend@example.com    # who may open a private site
 dropsite invites                      # list them
+dropsite ai enable                    # let pages call the instance's AI model
+dropsite ai usage                     # tokens used today
 dropsite whoami                       # who the CLI is logged in as
 ```
 
@@ -43,6 +45,10 @@ URL and a code for a person to approve in a browser).
 
   const file = await dropsite.files.upload(input.files[0]);
   img.src = file.url;
+
+  // After `dropsite ai enable`; only for signed-in visitors.
+  for await (const text of dropsite.ai.chat([{ role: "user", content: "Hi" }]))
+    output.textContent += text;
 </script>
 ```
 
@@ -53,6 +59,7 @@ All methods return promises and reject with a `DropsiteError` (`code`,
 - [.claude/skills/dropsite-auth/SKILL.md](.claude/skills/dropsite-auth/SKILL.md): signing people in
 - [.claude/skills/dropsite-db/SKILL.md](.claude/skills/dropsite-db/SKILL.md): documents
 - [.claude/skills/dropsite-files/SKILL.md](.claude/skills/dropsite-files/SKILL.md): user files
+- [.claude/skills/dropsite-ai/SKILL.md](.claude/skills/dropsite-ai/SKILL.md): calling an AI model
 
 ## Limits (defaults; this instance may set others)
 

@@ -94,6 +94,21 @@ describe("@dropsite/sdk (spec/milestone-2/sdk.md)", () => {
       database: createMemoryDatabase(),
       storage: createMemoryStorage({ apiBaseUrl: config.apiBaseUrl, clock }),
       clock,
+      // A model that repeats the last message, a word at a time.
+      ai: {
+        async *chat(messages) {
+          const last = messages.at(-1)!.content;
+          for (const word of last.split(" ")) {
+            if (word === "boom") throw new Error("broke");
+            yield { type: "delta", text: `${word} ` };
+          }
+          yield {
+            type: "end",
+            finishReason: "stop",
+            usage: { inputTokens: 3, outputTokens: 2 },
+          };
+        },
+      },
     });
     await call("POST", "/v1/sites", { name: "my-site" });
     await call("POST", "/v1/sites/my-site/invites", {
@@ -408,5 +423,51 @@ describe("@dropsite/sdk (spec/milestone-2/sdk.md)", () => {
     expect(() =>
       execFileSync(process.execPath, [tsc, "-p", project], { stdio: "pipe" }),
     ).not.toThrow();
+  });
+
+  test("ai.chat yields the pieces and done resolves with all of them", async () => {
+    await setup({
+      DROPSITE_AI_PROVIDER: "openai-compatible",
+      DROPSITE_AI_MODEL: "m",
+      DROPSITE_AI_BASE_URL: "http://models.test/v1",
+    });
+    await call("PATCH", "/v1/sites/my-site", { ai: true });
+    const p = page("usr_ben");
+    const ask = (content: string) => p.sdk.ai.chat([{ role: "user", content }]);
+
+    const stream = ask("a b");
+    const pieces: string[] = [];
+    for await (const piece of stream) pieces.push(piece);
+    expect(pieces).toEqual(["a ", "b "]);
+    expect(await stream.done).toEqual({
+      text: "a b ",
+      finishReason: "stop",
+      usage: { inputTokens: 3, outputTokens: 2 },
+    });
+    // Nobody has to iterate.
+    expect(await ask("only text").text()).toBe("only text ");
+    expect(await p.sdk.ai.usage()).toMatchObject({ enabled: true, used: 10 });
+
+    // A failure after the first piece, seen by both ways of reading.
+    const broken = ask("ok boom");
+    const read: string[] = [];
+    await expect(
+      (async () => {
+        for await (const piece of broken) read.push(piece);
+      })(),
+    ).rejects.toMatchObject({ code: "ai_unavailable" });
+    expect(read).toEqual(["ok "]);
+    await expect(broken.done).rejects.toBeInstanceOf(DropsiteError);
+  });
+
+  test("ai.chat rejects with the API's error", async () => {
+    await setup();
+    const stream = page("usr_ben").sdk.ai.chat([
+      { role: "user", content: "hi" },
+    ]);
+    await expect(stream.done).rejects.toMatchObject({
+      code: "ai_not_configured",
+      status: 503,
+    });
   });
 });

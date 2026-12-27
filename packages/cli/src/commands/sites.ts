@@ -7,6 +7,7 @@ export interface SiteJson {
   name: string;
   url: string;
   visibility: string;
+  ai?: boolean;
   ownerId: string;
   createdAt: string;
   liveDeployId: string | null;
