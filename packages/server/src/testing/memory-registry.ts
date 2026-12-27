@@ -1,5 +1,6 @@
 import type {
   AiUsageKey,
+  AppCodeRecord,
   AccountTokenRecord,
   AddInviteResult,
   AuthorizationCodeRecord,
@@ -69,6 +70,7 @@ export function createMemoryRegistry(): Registry {
   const sites: StoredSite[] = [];
   const deploys: StoredDeploy[] = [];
   const counters = new Map<string, number>();
+  const appCodes = new Map<string, AppCodeRecord>();
   const aiUsage = new Map<string, number>();
   const aiInstanceUsage = new Map<string, number>();
   const usageKey = (key: AiUsageKey) =>
@@ -211,6 +213,13 @@ export function createMemoryRegistry(): Registry {
       return { deploy: publicDeploy(stored), superseded };
     },
 
+    async setDeployFiles(site, id, files) {
+      const deploy = deploys.find(
+        (d) => d.id === id && d.site === site && d.status === "pending",
+      );
+      if (deploy) deploy.files = structuredClone(files);
+    },
+
     async getDeploy(site, id) {
       const deploy = findDeploy(site, id);
       return deploy ? publicDeploy(deploy) : null;
@@ -273,7 +282,7 @@ export function createMemoryRegistry(): Registry {
       for (const token of tokens.values()) {
         if (token.tokenHash !== tokenHash || !tokenUsable(token, now)) continue;
         token.lastUsedAt = now.toISOString();
-        if (token.kind === "cli") {
+        if (token.kind !== "pat") {
           token.expiresAt = new Date(
             now.getTime() + cliIdleDays * DAY_MS,
           ).toISOString();
@@ -453,6 +462,18 @@ export function createMemoryRegistry(): Registry {
         userId: code.decision.userId,
         clientName: code.clientName,
       };
+    },
+
+    async createAppCode(record, { now }) {
+      for (const [hash, code] of appCodes)
+        if (new Date(code.expiresAt) <= now) appCodes.delete(hash);
+      appCodes.set(record.codeHash, clone(record));
+    },
+
+    async consumeAppCode(codeHash, { now }) {
+      const code = appCodes.get(codeHash);
+      appCodes.delete(codeHash);
+      return code && new Date(code.expiresAt) > now ? code : null;
     },
 
     async setSiteAi(name, ai) {

@@ -464,6 +464,26 @@ export function createStorageFsAdapter(options: StorageFsOptions): StorageFs {
       return blobs;
     },
 
+    async readStagedBlob(site, deployId, hash) {
+      try {
+        return await fs.readFile(
+          path.join(stagingDir(site, deployId), checkHash(hash)),
+        );
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw error;
+      }
+    },
+
+    async stageBlob(site, deployId, hash, content) {
+      const staging = stagingDir(site, deployId);
+      await fs.mkdir(staging, { recursive: true });
+      const temp = path.join(staging, tmpName());
+      await fs.writeFile(temp, content, { mode: 0o644 });
+      // One rename: a blob is never seen half written.
+      await fs.rename(temp, path.join(staging, checkHash(hash)));
+    },
+
     activate: (site, deployId, files) =>
       withSiteLock(site, () => activateUnlocked(site, deployId, files)),
 

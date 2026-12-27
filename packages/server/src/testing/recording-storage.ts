@@ -18,6 +18,8 @@ export function createRecordingStorage(): SiteStorage & {
     listLiveFiles: async () => [],
     signUpload: unused,
     listStagedBlobs: async () => [],
+    readStagedBlob: async () => null,
+    stageBlob: unused,
     activate: unused,
     discardStaging: async () => {},
     removeSite: async (site) => {

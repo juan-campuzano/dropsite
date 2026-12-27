@@ -47,7 +47,8 @@ function memoryStores() {
         .filter(([key]) => key.startsWith(prefix))
         .map(([key, body]) => ({ key, size: body.length })),
     copy: async (from, to) => void objects.set(to, objects.get(from)!),
-    put: async (key, body) => void objects.set(key, body),
+    put: async (key, body) =>
+      void objects.set(key, Buffer.from(body).toString("utf8")),
     get: async (key) =>
       objects.has(key) ? new Response(objects.get(key)!).body : null,
     delete: async (keys) => keys.forEach((key) => objects.delete(key)),

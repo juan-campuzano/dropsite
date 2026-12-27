@@ -35,7 +35,11 @@ export interface ObjectStore {
     to: string,
     headers: { contentType: string; cacheControl: string },
   ): Promise<void>;
-  put(key: string, body: string, contentType: string): Promise<void>;
+  put(
+    key: string,
+    body: string | Uint8Array,
+    contentType: string,
+  ): Promise<void>;
   get(key: string): Promise<ReadableStream<Uint8Array> | null>;
   /** Deleting a missing key succeeds. */
   delete(keys: string[]): Promise<void>;

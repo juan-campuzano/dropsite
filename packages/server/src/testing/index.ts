@@ -11,3 +11,5 @@ export { createMemoryStorage } from "./memory-storage.js";
 export type { MemoryStorage } from "./memory-storage.js";
 export { createMemoryDatabase } from "./memory-database.js";
 export { describeDatabaseContract } from "./database-contract.js";
+export { zip } from "./zip.js";
+export type { ZipEntry } from "./zip.js";

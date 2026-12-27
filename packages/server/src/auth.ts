@@ -50,8 +50,9 @@ export function bearerAuth(
 ): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (c.req.path.startsWith("/v1/uploads/")) return next();
-    // The device flow's two endpoints take no Authorization header.
+    // The device flow and the app's code exchange take no Authorization header.
     if (
+      c.req.path === "/v1/auth/app/token" ||
       c.req.path === "/v1/auth/device" ||
       c.req.path === "/v1/auth/device/token"
     )

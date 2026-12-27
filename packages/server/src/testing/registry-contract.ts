@@ -877,6 +877,58 @@ export function describeRegistryContract(
       });
     });
 
+    describe("app codes and archive deploys (milestone 4)", () => {
+      const code = (hash: string) => ({
+        codeHash: hash.repeat(64),
+        userId: ana.id,
+        codeChallenge: "c".repeat(43),
+        clientName: "Phone",
+        expiresAt: new Date(T0.getTime() + 60_000).toISOString(),
+      });
+
+      test("an app code is consumed once, and not after it expires", async () => {
+        await registry.createAppCode(code("a"), { now: T0 });
+        await registry.createAppCode(code("b"), { now: T0 });
+        expect(
+          await registry.consumeAppCode("a".repeat(64), { now: T0 }),
+        ).toEqual(code("a"));
+        expect(
+          await registry.consumeAppCode("a".repeat(64), { now: T0 }),
+        ).toBeNull();
+        expect(
+          await registry.consumeAppCode("b".repeat(64), {
+            now: new Date(T0.getTime() + 60_000),
+          }),
+        ).toBeNull();
+      });
+
+      test("an archive deploy keeps its zip, and takes its files while pending", async () => {
+        await registry.claimSite("zip-site", ana.id, claimOpts());
+        const archive = { hash: "d".repeat(64), size: 12 };
+        const files = [{ path: "index.html", hash: "e".repeat(64), size: 3 }];
+        await registry.createDeploy({
+          id: "dep_zip",
+          site: "zip-site",
+          createdBy: ana.id,
+          createdAt: T0.toISOString(),
+          expiresAt: new Date(T0.getTime() + 60_000).toISOString(),
+          files: [],
+          archive,
+        });
+        await registry.setDeployFiles("zip-site", "dep_zip", files);
+        expect(await registry.getDeploy("zip-site", "dep_zip")).toMatchObject({
+          files,
+          archive,
+          status: "pending",
+        });
+        await registry.finalizeDeploy("zip-site", "dep_zip", { now: T0 });
+        await registry.setDeployFiles("zip-site", "dep_zip", []);
+        expect(
+          (await registry.getDeploy("zip-site", "dep_zip"))!.files,
+        ).toEqual(files);
+      });
+    });
+
     describe("AI switch and usage (milestone 4)", () => {
       const key = { siteId: "site_a", userId: ana.id, day: "2027-01-10" };
       const max = { maxUser: 100, maxInstance: 250 };

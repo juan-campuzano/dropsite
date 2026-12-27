@@ -125,6 +125,8 @@ export function createRateLimiter(
         60,
         "aiCallsPerMinute",
       ),
+    /** `POST /auth/app/token`: per client IP, per minute. */
+    appToken: (ip: string) => hit(`app:ip:${ip}`, 10, 60, "appTokenPerMinute"),
     /** Channel messages: per user, per site, per minute. */
     publish: (userId: string, siteId: string) =>
       hit(

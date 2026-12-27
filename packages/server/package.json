@@ -11,14 +11,17 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "hono": "^4.13.28"
+    "hono": "^4.13.28",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "@types/yauzl": "^3.4.0",
     "vitest": "^4.1.12"
   },
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing/index.ts"
+    "./testing": "./src/testing/index.ts",
+    "./testing/zip": "./src/testing/zip.ts"
   }
 }

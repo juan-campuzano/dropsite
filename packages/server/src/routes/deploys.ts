@@ -1,14 +1,19 @@
-import type { ApiApp } from "../app.js";
+import type { Context } from "hono";
+import type { ApiApp, AppEnv } from "../app.js";
+import { unpackArchive } from "../archive.js";
 import { readJsonBody } from "../body.js";
 import type { Config } from "../config.js";
 import { ApiError } from "../errors.js";
 import type { Logger } from "../logger.js";
 import { parseManifest } from "../manifest.js";
 import { siteUrl } from "../names.js";
-import { DEPLOY_ID_PATTERN } from "../paths.js";
+import { DEPLOY_ID_PATTERN, SHA256_PATTERN } from "../paths.js";
 import type {
+  BlobRef,
   DeployRecord,
   Registry,
+  SiteFile,
+  SiteRecord,
   SiteStorage,
   SiteLock,
 } from "../ports.js";
@@ -72,31 +77,27 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
   const { config, registry, storage, clock, logger, siteLock, rateLimits } =
     deps;
 
-  api.post("/sites/:site/deploys", async (c) => {
-    const user = c.get("user");
-    const site = await ownedSite(registry, c.req.param("site"), user.id);
-    await rateLimits.request(c);
-    await rateLimits.deploy(c);
-    const files = parseManifest(
-      await readJsonBody(c, config.limits.maxRequestBodyBytes),
-      config.limits,
-    );
-
+  /** A new pending deploy of `site`, superseding any other one. */
+  async function createPending(
+    site: SiteRecord,
+    userId: string,
+    content: { files: SiteFile[]; archive?: BlobRef },
+  ) {
     const now = clock();
     const expiresAt = new Date(
       now.getTime() + config.limits.deployTtlSeconds * 1000,
     );
-    const { created, live } = await siteLock(site.name, async () => {
-      const result = await registry.createDeploy({
+    const result = await siteLock(site.name, async () => {
+      const created = await registry.createDeploy({
         id: newId("dep", 12),
         site: site.name,
-        createdBy: user.id,
+        createdBy: userId,
         createdAt: now.toISOString(),
         expiresAt: expiresAt.toISOString(),
-        files,
+        ...content,
       });
-      if (!result) return { created: null, live: [] };
-      for (const id of result.superseded) {
+      if (!created) return null;
+      for (const id of created.superseded) {
         await storage.discardStaging(site.name, id).catch((error: unknown) =>
           logger.error("discard_staging_failed", {
             site: site.name,
@@ -105,9 +106,121 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
           }),
         );
       }
-      return { created: result, live: await storage.listLiveFiles(site.name) };
+      return {
+        deploy: created.deploy,
+        live: await storage.listLiveFiles(site.name),
+      };
     });
-    if (!created) throw new ApiError("site_not_found", "No such site.");
+    if (!result) throw new ApiError("site_not_found", "No such site.");
+    return { ...result, now, expiresAt };
+  }
+
+  /** The owner of the path's site, within the deploy rate limits. */
+  async function deployer(c: Context<AppEnv>) {
+    const user = c.get("user");
+    const site = await ownedSite(registry, c.req.param("site") ?? "", user.id);
+    await rateLimits.request(c);
+    await rateLimits.deploy(c);
+    return { user, site };
+  }
+
+  /**
+   * Unpacks a pending archive deploy into staging and records its files
+   * (spec/milestone-4/app.md#zip-deploys). A refusal leaves it pending, and
+   * the live version as it is.
+   */
+  async function unpack(
+    site: string,
+    deploy: DeployRecord,
+    archive: BlobRef,
+  ): Promise<SiteFile[]> {
+    const zip = await storage.readStagedBlob(site, deploy.id, archive.hash);
+    if (!zip || zip.byteLength !== archive.size) {
+      throw new ApiError(
+        "deploy_incomplete",
+        "The archive has not been uploaded yet.",
+        { details: { missing: [archive.hash], missingCount: 1 } },
+      );
+    }
+    const live = new Set(
+      (await storage.listLiveFiles(site)).map((f) => `${f.hash}:${f.size}`),
+    );
+    const files = await unpackArchive(
+      zip,
+      config.limits,
+      async (hash, data) => {
+        if (!live.has(`${hash}:${data.byteLength}`))
+          await storage.stageBlob(site, deploy.id, hash, data);
+      },
+    );
+    await registry.setDeployFiles(site, deploy.id, files);
+    return files;
+  }
+
+  api.post("/sites/:site/deploys/archive", async (c) => {
+    const { user, site } = await deployer(c);
+    const body = await readJsonBody(c, config.limits.maxRequestBodyBytes);
+    const invalid = (message: string, field: string) =>
+      new ApiError("invalid_request", message, { details: { field } });
+    if (typeof body !== "object" || body === null || Array.isArray(body))
+      throw invalid("The request body is {size, sha256}.", "size");
+    const { size, sha256, ...rest } = body as Record<string, unknown>;
+    const unknown = Object.keys(rest)[0];
+    if (unknown !== undefined)
+      throw invalid(`Unknown field ${unknown.slice(0, 40)}.`, unknown);
+    if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1)
+      throw invalid("size must be a whole number of bytes.", "size");
+    if (typeof sha256 !== "string" || !SHA256_PATTERN.test(sha256))
+      throw invalid("sha256 must be 64 lowercase hex characters.", "sha256");
+    if (size > config.limits.maxDeployBytes) {
+      throw new ApiError(
+        "site_too_large",
+        `The archive is ${size} bytes; the limit is ${config.limits.maxDeployBytes} bytes per deploy.`,
+        {
+          details: {
+            limit: "maxDeployBytes",
+            max: config.limits.maxDeployBytes,
+            actual: size,
+          },
+        },
+      );
+    }
+    const archive = { hash: sha256, size };
+    const { deploy, now, expiresAt } = await createPending(site, user.id, {
+      files: [],
+      archive,
+    });
+    const signed = await storage.signUpload(site.name, deploy.id, archive, {
+      expiresAt,
+    });
+    logger.info("deploy_created", {
+      requestId: c.get("requestId"),
+      site: site.name,
+      deployId: deploy.id,
+      archiveBytes: size,
+    });
+    return c.json(
+      {
+        ...deployJson(deploy, now),
+        expiresAt: deploy.expiresAt,
+        upload: { ...archive, ...signed },
+      },
+      201,
+    );
+  });
+
+  api.post("/sites/:site/deploys", async (c) => {
+    const { user, site } = await deployer(c);
+    const files = parseManifest(
+      await readJsonBody(c, config.limits.maxRequestBodyBytes),
+      config.limits,
+    );
+
+    const { deploy, live, now, expiresAt } = await createPending(
+      site,
+      user.id,
+      { files },
+    );
 
     const have = new Set(live.map((f) => `${f.hash}:${f.size}`));
     const needed = new Map<string, number>();
@@ -117,7 +230,7 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
     for (const [hash, size] of needed) {
       const signed = await storage.signUpload(
         site.name,
-        created.deploy.id,
+        deploy.id,
         { hash, size },
         { expiresAt },
       );
@@ -127,14 +240,14 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
     logger.info("deploy_created", {
       requestId: c.get("requestId"),
       site: site.name,
-      deployId: created.deploy.id,
+      deployId: deploy.id,
       files: files.length,
       uploads: uploads.length,
     });
     return c.json(
       {
-        ...deployJson(created.deploy, now),
-        expiresAt: created.deploy.expiresAt,
+        ...deployJson(deploy, now),
+        expiresAt: deploy.expiresAt,
         uploads,
       },
       201,
@@ -227,6 +340,11 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
         );
       }
 
+      const files =
+        deploy.archive && deploy.files.length === 0
+          ? await unpack(site.name, deploy, deploy.archive)
+          : deploy.files;
+
       const available = new Set<string>();
       for (const b of await storage.listStagedBlobs(site.name, id))
         available.add(`${b.hash}:${b.size}`);
@@ -234,7 +352,7 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
         available.add(`${f.hash}:${f.size}`);
       const missing = [
         ...new Set(
-          deploy.files
+          files
             .filter((f) => !available.has(`${f.hash}:${f.size}`))
             .map((f) => f.hash),
         ),
@@ -252,7 +370,7 @@ export function deployRoutes(api: ApiApp, deps: DeploysDependencies): void {
         );
       }
 
-      await storage.activate(site.name, id, deploy.files);
+      await storage.activate(site.name, id, files);
       const result = await registry.finalizeDeploy(site.name, id, { now });
       if (!result) throw deployNotFound();
       if (result.status !== "finalized") {
