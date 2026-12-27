@@ -48,7 +48,7 @@ The owner's connection string stays in your shell; it is never stored in AWS.
 ```sh
 ./admin.sh users create --email you@example.com --name You --password-stdin
 ./admin.sh tokens create --email you@example.com
-dropsite login --api https://api.example.com
+dropsite login --api-url https://api.example.com/v1
 dropsite deploy ./my-folder
 ```
 
@@ -56,6 +56,23 @@ The API reserves 10 concurrent executions, which bounds the cost of abuse.
 Some new AWS accounts may run only 10 functions at once, which leaves none to
 reserve: ask for a higher quota first, or set `DROPSITE_CONCURRENCY=none` and
 let the account's quota be the bound.
+
+## Conformance
+
+Before the instance holds real data, check it against the acceptance criteria.
+The suite creates test users and sites, and changes the API function's
+settings while it runs, restoring them at the end.
+
+```sh
+export NEON_API_KEY=...     # for the idle criterion, M3-API-005
+export NEON_PROJECT_ID=...
+./conformance.sh
+```
+
+It needs `jq`, and takes long: after each change it waits out the edge's
+30-second window. Run it before adding `DROPSITE_SMTP_URL`, or it sends mail
+to addresses at `example.com`. Afterwards, start the real instance from an
+empty database (reset the Neon branch, then `./deploy.sh`).
 
 ## Settings
 
@@ -115,4 +132,17 @@ plan restores service.
 4. Delete the parameters:
    `aws ssm delete-parameters --names $(aws ssm get-parameters-by-path --path /dropsite --query 'Parameters[].Name' --output text)`.
 5. Delete the Neon project.
-6. Remove the `NS` and `CNAME` records at your DNS provider.
+6. Delete the logs Lambda@Edge left in the regions it ran in:
+
+   ```sh
+   for region in $(aws ec2 describe-regions --query 'Regions[].RegionName' --output text); do
+     for group in $(aws logs describe-log-groups --region "$region" \
+       --log-group-name-prefix /aws/lambda/us-east-1.Dropsite- \
+       --query 'logGroups[].logGroupName' --output text); do
+       aws logs delete-log-group --region "$region" --log-group-name "$group"
+     done
+   done
+   ```
+
+7. Remove the `NS` and `CNAME` records at your DNS provider.
+8. Check that nothing billable is left: `./teardown-check.sh`.

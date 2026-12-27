@@ -1,6 +1,7 @@
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { apiOrigin } from "./browser.js";
-import { siteUrl } from "./config.js";
+import { COOKIE, siteUrl } from "./config.js";
+import { edgeSettled } from "./transport.js";
 import type { Person } from "./people.js";
 
 /**
@@ -23,13 +24,15 @@ export async function contextFor(
   browser: Browser,
   person: Person | null,
 ): Promise<{ ctx: BrowserContext; page: Page }> {
+  await edgeSettled();
   const ctx = await browser.newContext();
   if (person) {
     await ctx.addCookies([
       {
-        name: "ds_session",
-        value: person.browser.cookie(apiOrigin, "ds_session")!,
+        name: COOKIE.session,
+        value: person.browser.cookie(apiOrigin, COOKIE.session)!,
         url: apiOrigin,
+        secure: apiOrigin.startsWith("https:"),
       },
     ]);
   }
@@ -53,6 +56,7 @@ export async function completeSignIn(page: Page, finalUrl: string) {
 
 /** Signs in to `site` in the page's profile and leaves the page on `path`. */
 export async function signInTo(page: Page, site: string, path = "/") {
+  await edgeSettled();
   await page.goto(
     `${siteUrl(site)}_ds/login?return=${encodeURIComponent(path)}`,
   );

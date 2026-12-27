@@ -10,7 +10,7 @@ import {
 import { uniqueName } from "../src/admin.js";
 import { api } from "../src/api.js";
 import { deploySite, PUBLIC } from "../src/deploy.js";
-import { config, siteUrl } from "../src/config.js";
+import { config, siteUrl, either } from "../src/config.js";
 import { signUp, type Person } from "../src/people.js";
 
 /**
@@ -338,33 +338,37 @@ describe.runIf(enabled && config.profile === "short-tokens")(
       await browser?.close();
     });
 
-    test("M2-SDK-009 a call 30 seconds after the first uses a newer token", async () => {
-      const ben = await signUp("Ben");
-      const site = uniqueName("sdktok");
-      await deploySite(ben, site, FILES, {});
-      const { ctx, page } = await contextFor(browser, ben);
-      await signInTo(page, site, "/");
-      const tokens: string[] = [];
-      page.on("request", (r) => {
-        if (r.url().startsWith(apiOrigin) && r.method() === "GET") {
-          const auth = r.headers().authorization;
-          if (auth) tokens.push(auth);
-        }
-      });
-      const list = () =>
-        page.evaluate(() =>
-          window.dropsite.db
-            .collection("notes")
-            .list()
-            .then(() => "ok"),
-        );
-      expect(await list()).toBe("ok");
-      await page.waitForTimeout(30_000);
-      expect(await list()).toBe("ok");
-      expect(tokens).toHaveLength(2);
-      expect(tokens[0]).not.toBe(tokens[1]);
-      await ctx.close();
-    }, 90_000);
+    test(
+      "M2-SDK-009 a call 30 seconds after the first uses a newer token",
+      async () => {
+        const ben = await signUp("Ben");
+        const site = uniqueName("sdktok");
+        await deploySite(ben, site, FILES, {});
+        const { ctx, page } = await contextFor(browser, ben);
+        await signInTo(page, site, "/");
+        const tokens: string[] = [];
+        page.on("request", (r) => {
+          if (r.url().startsWith(apiOrigin) && r.method() === "GET") {
+            const auth = r.headers().authorization;
+            if (auth) tokens.push(auth);
+          }
+        });
+        const list = () =>
+          page.evaluate(() =>
+            window.dropsite.db
+              .collection("notes")
+              .list()
+              .then(() => "ok"),
+          );
+        expect(await list()).toBe("ok");
+        await page.waitForTimeout(30_000);
+        expect(await list()).toBe("ok");
+        expect(tokens).toHaveLength(2);
+        expect(tokens[0]).not.toBe(tokens[1]);
+        await ctx.close();
+      },
+      either(90_000, 20 * 60_000),
+    );
   },
 );
 

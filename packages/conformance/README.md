@@ -2,7 +2,8 @@
 
 The acceptance criteria of milestones 1 and 2
 ([milestone 1](../../spec/milestone-1/acceptance.md),
-[milestone 2](../../spec/milestone-2/acceptance.md)) run over HTTP against a
+[milestone 2](../../spec/milestone-2/acceptance.md)), and the live ones of
+[milestone 3](../../spec/milestone-3/acceptance.md), run over HTTP against a
 live deployment: the API with every response validated against
 [`spec/openapi.yaml`](../../spec/openapi.yaml), the edge, site sign-in, the
 built CLI, and the SDK in Chromium. Test titles start with the criterion ID.
@@ -36,6 +37,7 @@ restarts the server with each profile's settings and runs the suite with
 | `small`        | 5 documents and 2 collections per site, 5 writes per minute, 1,000 upload bytes per site | DB-011, 012, 013, FILES-005 (bytes)                                                                  |
 | `publishing`   | everyone may publish, 1 user file per site                                               | ACCT-011, FILES-005 (count)                                                                          |
 | `closed`       | sign-up closed                                                                           | ACCT-002                                                                                             |
+| `live`         | none; AWS only                                                                           | M3 live criteria (`test/aws-live.test.ts`)                                                           |
 | `limits`       | none; runs last                                                                          | ACCT-003, 004, DEVICE-001 to 005, 007 to 009: they use up per-IP limits that persist across restarts |
 
 ## Where the other criteria run
@@ -55,10 +57,21 @@ restarts the server with each profile's settings and runs the suite with
 
 `pnpm check:criteria` fails CI if any criterion has no test.
 
+## On AWS
+
+`deploy/aws/conformance.sh` sets `CONFORMANCE_TARGET=aws`, takes the
+addresses from the stack's outputs and applies each profile to the API
+function ([guide](../../deploy/aws/README.md#conformance)). Requests go to the
+real hosts over HTTPS. After a finalize, delete or visibility change the next
+request to a site waits out the 30-second consistency window. The criteria
+that differ are listed in
+[milestone 3](../../spec/milestone-3/acceptance.md#milestones-1-and-2-on-aws).
+
 ## Settings
 
 | Variable              | Default                                             |
 | --------------------- | --------------------------------------------------- |
+| `CONFORMANCE_TARGET`  | `docker`; `aws` for an AWS deployment               |
 | `CONFORMANCE_API_URL` | `http://api.localhost:8080/v1`                      |
 | `CONFORMANCE_EDGE`    | `127.0.0.1:8080` (requests carry the Host)          |
 | `CONFORMANCE_APPS`    | `apps.localhost:8080`                               |

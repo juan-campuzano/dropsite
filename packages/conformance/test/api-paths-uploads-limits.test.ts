@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { newUser, uniqueName, type TestUser } from "../src/admin.js";
-import { api, upload } from "../src/api.js";
+import { api, upload, UPLOADED } from "../src/api.js";
+import { either, onAws } from "../src/config.js";
 import {
   claim,
   createAndUpload,
@@ -91,82 +92,115 @@ describeProfile("default", "uploads", () => {
     return { ana, site, deploy: res.body, u: res.body.uploads![0]! };
   }
 
+  // On AWS S3 refuses, with its own codes (spec/milestone-3/storage.md#uploads).
+  const hashMismatch = either([422, "hash_mismatch"], [400, "BadDigest"]);
+  const sizeMismatch = either(
+    [422, "size_mismatch"],
+    [403, "SignatureDoesNotMatch"],
+  );
+  const refused = async (
+    u: Parameters<typeof upload>[0],
+    content: string,
+    [status, code]: (string | number)[],
+  ) => {
+    const res = await upload(u, content);
+    expect([res.status, res.body?.error.code]).toEqual([status, code]);
+  };
+  const missing = async (ana: TestUser, site: string, id: string) =>
+    ((await finalize(ana, site, id)).body as any).error.details.missing;
+
   test("M1-UPLOAD-001 a body with another SHA-256 answers 422 hash_mismatch; finalize still misses it", async () => {
     const { ana, site, deploy, u } = await oneUpload("abcd");
-    const res = await upload(u, "abce");
-    expect(res.status).toBe(422);
-    expect(res.body.error.code).toBe("hash_mismatch");
-    expect(
-      ((await finalize(ana, site, deploy.id)).body as any).error.details
-        .missing,
-    ).toEqual([sha("abcd")]);
+    await refused(u, "abce", hashMismatch);
+    expect(await missing(ana, site, deploy.id)).toEqual([sha("abcd")]);
   });
 
   test("M1-UPLOAD-002 a longer body answers 422 size_mismatch", async () => {
-    const { u } = await oneUpload("abcd");
-    const res = await upload(u, "abcd".repeat(100_000));
-    expect(res.status).toBe(422);
-    expect(res.body.error.code).toBe("size_mismatch");
+    const { ana, site, deploy, u } = await oneUpload("abcd");
+    // S3 may close the connection before a large body is sent.
+    await refused(u, either("abcd".repeat(100_000), "abcdefgh"), sizeMismatch);
+    expect(await missing(ana, site, deploy.id)).toEqual([sha("abcd")]);
   });
 
   test("M1-UPLOAD-003 a shorter body answers 422 size_mismatch", async () => {
-    const { u } = await oneUpload("abcd");
-    const res = await upload(u, "ab");
-    expect(res.status).toBe(422);
-    expect(res.body.error.code).toBe("size_mismatch");
+    const { ana, site, deploy, u } = await oneUpload("abcd");
+    await refused(u, "ab", sizeMismatch);
+    expect(await missing(ana, site, deploy.id)).toEqual([sha("abcd")]);
   });
 
   test("M1-UPLOAD-004 a token with one character changed answers 403 invalid_upload_token", async () => {
     const { u } = await oneUpload("abcd");
-    const last = u.url.at(-1)!;
-    const res = await upload(
-      { ...u, url: `${u.url.slice(0, -1)}${last === "A" ? "B" : "A"}` },
+    // One character of the signature: it ends the token on Docker and is a
+    // query parameter on AWS.
+    const at = onAws
+      ? u.url.indexOf("X-Amz-Signature=") + "X-Amz-Signature=".length
+      : u.url.length - 1;
+    const other = either(["A", "B"], ["0", "1"]);
+    const altered = `${u.url.slice(0, at)}${u.url[at] === other[0] ? other[1] : other[0]}${u.url.slice(at + 1)}`;
+    await refused(
+      { ...u, url: altered },
       "abcd",
+      either([403, "invalid_upload_token"], [403, "SignatureDoesNotMatch"]),
     );
-    expect(res.status).toBe(403);
-    expect(res.body.error.code).toBe("invalid_upload_token");
   });
 
   test("M1-UPLOAD-005 sending the same blob again answers 204", async () => {
     const { u } = await oneUpload("abcd");
-    expect((await upload(u, "abcd")).status).toBe(204);
-    expect((await upload(u, "abcd")).status).toBe(204);
+    expect((await upload(u, "abcd")).status).toBe(UPLOADED);
+    expect((await upload(u, "abcd")).status).toBe(UPLOADED);
   });
 
   test("M1-UPLOAD-006 the upload URL works with the given headers and no Authorization", async () => {
     const { u } = await oneUpload("abcd");
-    expect(u.headers).toEqual({ "content-type": "application/octet-stream" });
-    expect((await upload(u, "abcd")).status).toBe(204);
+    expect(Object.keys(u.headers).sort()).toEqual(
+      either(
+        ["content-type"],
+        ["content-length", "content-type", "x-amz-checksum-sha256"],
+      ),
+    );
+    expect(u.headers["content-type"]).toBe("application/octet-stream");
+    expect((await upload(u, "abcd")).status).toBe(UPLOADED);
   });
 
   test("M1-UPLOAD-007 an upload URL cannot write a blob for another deploy, site, hash or size", async () => {
     const { ana, site, deploy, u } = await oneUpload("abcd");
-    const [prefix, signature] = new URL(u.url).pathname
-      .split("/uploads/")[1]!
-      .split(".") as [string, string];
-    const claims = JSON.parse(Buffer.from(prefix, "base64url").toString());
-    for (const change of [
+    const forged = (change: Record<string, string | number>) => {
+      // AWS: the staging key holds the site, deploy and hash, and the size
+      // and checksum are signed headers.
+      if (onAws) {
+        const [key, value] = Object.entries(change)[0]!;
+        if (key === "z") return u;
+        const old = { d: deploy.id, s: site, h: sha("abcd") }[key]!;
+        return { ...u, url: u.url.replace(`/${old}`, `/${value}`) };
+      }
+      const [prefix, signature] = new URL(u.url).pathname
+        .split("/uploads/")[1]!
+        .split(".") as [string, string];
+      const claims = JSON.parse(Buffer.from(prefix, "base64url").toString());
+      const altered = Buffer.from(
+        JSON.stringify({ ...claims, ...change }),
+      ).toString("base64url");
+      return {
+        ...u,
+        url: u.url.replace(`${prefix}.${signature}`, `${altered}.${signature}`),
+      };
+    };
+    const changes: Record<string, string | number>[] = [
       { d: "dep_other" },
       { s: uniqueName("other") },
       { h: sha("zzzz") },
       { z: 4 },
-    ]) {
-      const forged = Buffer.from(
-        JSON.stringify({ ...claims, ...change }),
-      ).toString("base64url");
-      const res = await upload(
-        {
-          ...u,
-          url: u.url.replace(
-            `${prefix}.${signature}`,
-            `${forged}.${signature}`,
-          ),
-        },
-        "zzzz",
+    ];
+    for (const change of changes) {
+      // On AWS the size claim is tried with a body of another size.
+      const body = onAws && "z" in change ? "zzzzz" : "zzzz";
+      expect(either([403, 422], [400, 403])).toContain(
+        (await upload(forged(change), body)).status,
       );
-      expect([403, 422]).toContain(res.status);
     }
-    expect([403, 422]).toContain((await upload(u, "zzzz")).status);
+    expect(either([403, 422], [400, 403])).toContain(
+      (await upload(u, "zzzz")).status,
+    );
     expect(
       ((await finalize(ana, site, deploy.id)).body as any).error.code,
     ).toBe("deploy_incomplete");

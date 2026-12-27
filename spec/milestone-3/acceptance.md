@@ -88,8 +88,9 @@ The conformance suite runs against the deployment with
 criteria apply except these.
 
 **Checked within the consistency window.** A criterion that expects the edge
-to reflect a finalize, delete or visibility change "on the next request" is
-retried for up to 30 seconds.
+to reflect a finalize, delete or visibility change "on the next request" asks
+it once the 30-second window has passed. M3-EDGE-007 asks from the start and
+requires the change within the window.
 
 **Replaced, because S3 receives uploads:**
 

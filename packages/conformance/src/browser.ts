@@ -1,5 +1,5 @@
-import { request as httpRequest } from "node:http";
 import { config } from "./config.js";
+import { send } from "./transport.js";
 
 export const apiOrigin = new URL(config.apiUrl).origin;
 
@@ -15,52 +15,37 @@ export interface BrowserResponse {
 
 /**
  * One HTTP request through the edge, with the URL's host as `Host`, so site
- * origins work without DNS for `*.<apps domain>`.
+ * origins work against Docker without DNS for `*.<apps domain>`.
  */
-export function rawRequest(
+export async function rawRequest(
   url: string,
   init: {
     method?: string;
     headers?: Record<string, string>;
     body?: string | Buffer;
+    settle?: boolean;
   } = {},
 ): Promise<BrowserResponse> {
   const target = new URL(url);
-  const [hostname, port] = config.edge.split(":");
-  return new Promise((resolve, reject) => {
-    const req = httpRequest(
-      {
-        host: hostname,
-        port: Number(port ?? 80),
-        method: init.method ?? "GET",
-        path: `${target.pathname}${target.search}`,
-        headers: { ...init.headers, host: target.host },
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on("data", (c: Buffer) => chunks.push(c));
-        res.on("end", () => {
-          const text = Buffer.concat(chunks).toString("utf8");
-          const headers = res.headers;
-          resolve({
-            url,
-            status: res.statusCode!,
-            headers,
-            setCookies: (headers["set-cookie"] as string[] | undefined) ?? [],
-            text,
-            header: (name) => {
-              const value = headers[name.toLowerCase()];
-              return Array.isArray(value) ? value.join(", ") : value;
-            },
-            json: () => JSON.parse(text),
-          });
-        });
-      },
-    );
-    req.on("error", reject);
-    if (init.body !== undefined) req.write(init.body);
-    req.end();
-  });
+  const res = await send(
+    target.host,
+    `${target.pathname}${target.search}`,
+    init,
+  );
+  const text = res.body.toString("utf8");
+  const { headers } = res;
+  return {
+    url,
+    status: res.status,
+    headers,
+    setCookies: (headers["set-cookie"] as string[] | undefined) ?? [],
+    text,
+    header: (name) => {
+      const value = headers[name.toLowerCase()];
+      return Array.isArray(value) ? value.join(", ") : value;
+    },
+    json: () => JSON.parse(text),
+  };
 }
 
 export interface Hop {

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect } from "vitest";
 import type { TestUser } from "./admin.js";
-import { api, upload, type ApiResponse } from "./api.js";
+import { api, upload, UPLOADED, type ApiResponse } from "./api.js";
 
 export const sha = (content: string | Buffer) =>
   createHash("sha256").update(content).digest("hex");
@@ -82,7 +82,7 @@ export async function createAndUpload(
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   const byHash = new Map(Object.values(files).map((c) => [sha(c), c]));
   for (const u of res.body.uploads!)
-    expect((await upload(u, byHash.get(u.hash)!)).status).toBe(204);
+    expect((await upload(u, byHash.get(u.hash)!)).status).toBe(UPLOADED);
   return res.body;
 }
 
