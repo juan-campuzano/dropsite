@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { DependencyUnavailableError } from "@dropsite/server";
 import {
   describeDatabaseContract,
@@ -303,7 +303,11 @@ describe.skipIf(!url || !poolerUrl)("behind a transaction pooler", () => {
       connectionString: as(poolerUrl!, role, APP_PASSWORD),
     });
     pools.push(pool);
-    await pool.query("SELECT 1");
+    // A pooler left by an earlier run remembers the failed login for a while.
+    await vi.waitFor(() => pool.query("SELECT 1"), {
+      timeout: 20_000,
+      interval: 500,
+    });
     // The pooler keeps taking clients, and its next login to the server fails.
     await admin(
       `ALTER ROLE ${role} CONNECTION LIMIT 0`,
@@ -319,7 +323,7 @@ describe.skipIf(!url || !poolerUrl)("behind a transaction pooler", () => {
     );
     client.release(true);
     await admin(`ALTER ROLE ${role} CONNECTION LIMIT -1`);
-  });
+  }, 30_000);
 
   test("M3-API-006 two sites in turn on one server connection stay apart", async () => {
     const name = `m3_pooler_${randomBytes(6).toString("hex")}`;
