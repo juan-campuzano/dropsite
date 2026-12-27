@@ -70,8 +70,34 @@ export type MergePatch<T> = {
   [K in keyof T]?: T[K] extends object ? MergePatch<T[K]> | null : T[K] | null;
 } & Record<string, unknown>;
 
+export interface CollectionHandlers<T = Record<string, unknown>> {
+  onCreate?(document: Document<T>): void;
+  onUpdate?(document: Document<T>): void;
+  onDelete?(id: string): void;
+  /** The connection was lost and is back: read again, events were missed. */
+  onReconnect?(): void;
+  onError?(error: unknown): void;
+}
+
+/** A message of a realtime channel, with the sender the server saw. */
+export interface ChannelMessage<T = unknown> {
+  data: T;
+  from: { id: string; name: string };
+  at: string;
+}
+
+export interface Channel<T = unknown> {
+  readonly name: string;
+  /** Returns a function that unsubscribes. */
+  subscribe(handler: (message: ChannelMessage<T>) => void): () => void;
+  /** Sends any JSON value of at most 8 KiB to every subscriber. */
+  publish(data: T): Promise<void>;
+}
+
 export interface Collection<T = Record<string, unknown>> {
   readonly name: string;
+  /** Calls the handlers as documents change; returns an unsubscribe. */
+  subscribe(handlers: CollectionHandlers<T>): () => void;
   create(
     data: T,
     options?: { visibility?: DocumentVisibility },
@@ -124,6 +150,9 @@ export interface Dropsite {
       options?: { maxTokens?: number; signal?: AbortSignal },
     ): ChatStream;
     usage(): Promise<AiUsage>;
+  };
+  realtime: {
+    channel<T = unknown>(name: string): Channel<T>;
   };
   files: {
     upload(file: Blob, options?: { name?: string }): Promise<DropsiteFile>;

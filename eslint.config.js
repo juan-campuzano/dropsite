@@ -22,7 +22,12 @@ export default tseslint.config(
     // Examples are plain browser scripts that use the SDK's global.
     files: ["examples/**/*.js"],
     languageOptions: {
-      globals: { window: "readonly", document: "readonly" },
+      globals: {
+        window: "readonly",
+        document: "readonly",
+        setTimeout: "readonly",
+        clearTimeout: "readonly",
+      },
     },
   },
   {

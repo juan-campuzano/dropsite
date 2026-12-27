@@ -40,6 +40,8 @@ export interface Config {
   // Milestone 4 (spec/milestone-4/deploy.md).
   /** The AI provider the operator configured, or null for no AI. */
   ai: AiConfig | null;
+  /** Live updates (milestone 4). Off refuses tickets and publishing. */
+  realtime: boolean;
 }
 
 export type AiConfig =
@@ -96,6 +98,7 @@ const LIMIT_SETTINGS: ReadonlyArray<[string, keyof Limits]> = [
   ["DROPSITE_AI_TOKENS_PER_USER_PER_DAY", "aiTokensPerUserPerDay"],
   ["DROPSITE_AI_TOKENS_PER_DAY", "aiTokensPerDay"],
   ["DROPSITE_RATE_AI_PER_MINUTE", "aiCallsPerMinute"],
+  ["DROPSITE_RATE_PUBLISHES_PER_MINUTE", "publishesPerMinute"],
 ];
 
 /** Settings that may be 0 (for example a cooldown of 0 days in tests). */
@@ -354,6 +357,9 @@ export function loadConfig(env: Env = process.env): Config {
     mail: smtp ? { smtpUrl: smtp[0], from: smtp[1] } : null,
     internalPort: readInteger(env, "DROPSITE_INTERNAL_PORT", 3001, false),
     ai: readAi(env),
+    realtime:
+      readChoice(env, "DROPSITE_REALTIME", ["on", "off"] as const, "on") ===
+      "on",
   };
 }
 

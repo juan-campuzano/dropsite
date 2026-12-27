@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import type { Server } from "node:http";
 import { createRequire as makeRequire } from "node:module";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,6 +10,7 @@ import {
   expirePendingFiles,
   ConfigError,
   createJsonLogger,
+  createRealtimeTickets,
   deleteOldAiUsage,
   loadConfig,
   type Config,
@@ -25,6 +27,7 @@ import {
 } from "@dropsite/adapter-auth-better-auth";
 import { createStorageFsAdapter } from "@dropsite/adapter-storage-fs";
 import { createAiOpenaiCompatibleAdapter } from "@dropsite/adapter-ai-openai-compatible";
+import { createRealtimeWsAdapter } from "@dropsite/adapter-realtime-ws";
 import { ADMIN_USAGE, runAdmin } from "./admin.js";
 import { syncVisibilityMarkers } from "./markers.js";
 
@@ -136,8 +139,16 @@ async function main(argv: string[]): Promise<number> {
     config.ai?.provider === "openai-compatible"
       ? createAiOpenaiCompatibleAdapter(config.ai)
       : undefined;
+  const tickets = createRealtimeTickets(config.authSecret);
+  const realtime = config.realtime
+    ? createRealtimeWsAdapter({
+        apiOrigin: config.apiOrigin,
+        verify: (ticket) => tickets.verify(ticket, new Date()),
+      })
+    : undefined;
   const app = createApi({
     ai,
+    realtime,
     config,
     registry,
     auth,
@@ -153,6 +164,7 @@ async function main(argv: string[]): Promise<number> {
       apiBaseUrl: config.apiBaseUrl,
     });
   });
+  realtime?.attach(server as Server);
   // The edge-check endpoint, on its own port that only the edge can reach
   // (spec/milestone-2/docker.md). The public API never serves it.
   const edgeCheck = createEdgeCheckApp({ config, registry, auth, logger });
@@ -193,6 +205,8 @@ async function main(argv: string[]): Promise<number> {
       clearInterval(sweep);
       clearInterval(daily);
       internal.close();
+      // Open sockets would keep the server from closing.
+      realtime?.close();
       server.close(() => resolve());
     };
     process.once("SIGTERM", shutdown);

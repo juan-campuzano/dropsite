@@ -26,3 +26,5 @@ export { expirePendingFiles } from "./routes/files.js";
 export * from "./edge-origin.js";
 export { deleteOldAiUsage, runMaintenance } from "./maintenance.js";
 export type { MaintenanceDependencies } from "./maintenance.js";
+export { createRealtimeTickets } from "./realtime.js";
+export type { RealtimeTickets } from "./realtime.js";

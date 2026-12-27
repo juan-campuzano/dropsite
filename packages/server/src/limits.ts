@@ -42,6 +42,7 @@ export interface Limits {
   aiTokensPerUserPerDay: number;
   aiTokensPerDay: number;
   aiCallsPerMinute: number;
+  publishesPerMinute: number;
 }
 
 const MiB = 1024 * 1024;
@@ -83,4 +84,5 @@ export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
   aiTokensPerUserPerDay: 50_000,
   aiTokensPerDay: 500_000,
   aiCallsPerMinute: 10,
+  publishesPerMinute: 300,
 });

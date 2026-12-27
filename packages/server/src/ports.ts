@@ -136,6 +136,8 @@ export interface SiteRecord {
   lastDeployedAt: string | null;
   /** Whether the owner turned the AI proxy on for the site (milestone 4). */
   ai: boolean;
+  /** Part of every data topic; raised when someone's access is taken away. */
+  realtimeEpoch: number;
 }
 
 export type DeployStatus = "pending" | "finalized" | "superseded" | "expired";
@@ -647,6 +649,8 @@ export type AiReservation =
 /** AI token accounting and the site's AI switch (spec/milestone-4/ai.md). */
 export interface RegistryMilestone4 {
   /** Returns the site after the change, or null when it does not exist. */
+  /** Raises the realtime epoch of a site; returns the new one. */
+  bumpRealtimeEpoch(siteId: SiteId): Promise<number>;
   setSiteAi(name: SiteName, ai: boolean): Promise<SiteRecord | null>;
   /**
    * Adds `tokens` to both the user's and the instance's count for the day, or
@@ -665,9 +669,14 @@ export interface RegistryMilestone4 {
   deleteAiUsageBefore(day: string): Promise<void>;
 }
 
-/** Publish/subscribe channels scoped to a site. */
+/**
+ * Publish/subscribe (spec/milestone-4/realtime.md). The server computes the
+ * topics, and subscribers prove their right to them with a ticket.
+ */
 export interface Realtime {
-  publish(site: SiteName, channel: string, event: unknown): Promise<void>;
+  /** Where subscribers connect. */
+  endpoint(): { url: string; host: string };
+  publish(topic: string, event: unknown): Promise<void>;
 }
 
 export interface ChatMessage {

@@ -34,6 +34,10 @@ command-line tools need `127.0.0.1 api.localhost` in `/etc/hosts`.
 | `server`   | `dropsite-server`: the API, with storage in the `sites` volume and the registry in Postgres. Runs migrations on start.                                                                          |
 | `postgres` | Users, tokens, sites, deploys and rate-limit counters, in the `pgdata` volume.                                                                                                                  |
 
+Live updates for sites are served by `server` too, as a WebSocket on the API
+host (`/v1/realtime`); Caddy passes it through. Subscriptions live in that one
+process. `DROPSITE_REALTIME=off` turns them off.
+
 Files: `Caddyfile` and `caddy-entrypoint.sh` (the edge rules),
 `server.Dockerfile` (the server image), `compose.yaml`, `.env.example`.
 

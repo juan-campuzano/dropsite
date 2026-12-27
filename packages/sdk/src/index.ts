@@ -1,7 +1,8 @@
 /**
- * dropsite browser SDK (spec/milestone-2/sdk.md, spec/milestone-4/ai.md):
- * `auth`, `db`, `files` and `ai` for a site's pages. Pages without a bundler load the same API from
- * `/_ds/sdk.js`, which defines `window.dropsite`.
+ * dropsite browser SDK (spec/milestone-2/sdk.md, spec/milestone-4/):
+ * `auth`, `db`, `files`, `ai` and `realtime` for a site's pages. Pages
+ * without a bundler load the same API from `/_ds/sdk.js`, which defines
+ * `window.dropsite`.
  */
 import { createDropsite } from "./client.js";
 import type { Dropsite } from "./types.js";
@@ -46,4 +47,8 @@ export const files: Dropsite["files"] = {
 export const ai: Dropsite["ai"] = {
   chat: (messages, options) => current().ai.chat(messages, options),
   usage: () => current().ai.usage(),
+};
+
+export const realtime: Dropsite["realtime"] = {
+  channel: <T = unknown>(name: string) => current().realtime.channel<T>(name),
 };

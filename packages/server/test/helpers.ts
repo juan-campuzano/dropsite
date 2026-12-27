@@ -22,7 +22,13 @@ export interface ErrorJson {
 
 import { createApi } from "../src/api.js";
 import type { Config as _Config } from "../src/config.js";
-import type { AI, Database, Registry, SiteStorage } from "../src/ports.js";
+import type {
+  AI,
+  Realtime,
+  Database,
+  Registry,
+  SiteStorage,
+} from "../src/ports.js";
 import {
   createMemoryAuth,
   createMemoryDatabase,
@@ -73,6 +79,7 @@ export async function testApi(
     registry?: Registry;
     sdkScript?: string;
     ai?: AI;
+    realtime?: Realtime;
   } = {},
 ): Promise<TestApi> {
   const registry = options.registry ?? createMemoryRegistry();
@@ -111,6 +118,7 @@ export async function testApi(
     storage: options.storage ?? memory,
     sdkScript: options.sdkScript,
     ai: options.ai,
+    realtime: options.realtime,
     clock,
   });
   return {

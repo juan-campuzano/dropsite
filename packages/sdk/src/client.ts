@@ -1,8 +1,12 @@
 import { chatStream } from "./ai.js";
 import { DropsiteError } from "./errors.js";
+import { createConnection, type Ticket } from "./realtime.js";
 import type {
   AiUsage,
+  Channel,
+  ChannelMessage,
   Collection,
+  CollectionHandlers,
   Document,
   DocumentList,
   Dropsite,
@@ -22,6 +26,8 @@ export interface DropsiteEnvironment {
   now?: () => number;
   /** Waits between retries. */
   sleep?: (ms: number) => Promise<void>;
+  /** For realtime; the page's by default. */
+  WebSocket?: typeof WebSocket;
 }
 
 const COLLECTION_NAME = /^[a-z][a-z0-9_-]{0,62}$/;
@@ -189,7 +195,7 @@ export function createDropsite(env: DropsiteEnvironment): Dropsite {
       res = await send(req, s.token, s.apiUrl);
     }
     if (!res.ok) throw await errorFrom(res);
-    if (res.status === 204) return undefined as T;
+    if (res.status === 204 || res.status === 202) return undefined as T;
     return (await res.json()) as T;
   }
 
@@ -203,6 +209,116 @@ export function createDropsite(env: DropsiteEnvironment): Dropsite {
     }
   }
 
+  const connection = createConnection({
+    get WebSocket() {
+      return env.WebSocket ?? globalThis.WebSocket;
+    },
+    ticket: async (subscriptions) =>
+      api<Ticket>({
+        method: "POST",
+        path: `/sites/${(await getSession()).site}/realtime/tickets`,
+        body: { subscriptions },
+      }),
+    sleep,
+  });
+
+  /**
+   * Delivers a collection's events. Events carry an id only, so the document
+   * is read here, where the usual access rules apply; updates of one id that
+   * arrive during a read cost one more read.
+   */
+  function watch<T>(
+    name: string,
+    get: (id: string) => Promise<Document<T> | null>,
+    handlers: CollectionHandlers<T>,
+  ): () => void {
+    const reading = new Map<string, { again: boolean; deleted: boolean }>();
+    let stopped = false;
+    const deliver = (handler: () => void) => {
+      if (stopped) return;
+      try {
+        handler();
+      } catch (error) {
+        handlers.onError?.(error);
+      }
+    };
+    async function read(id: string, created: boolean): Promise<void> {
+      const state = { again: false, deleted: false };
+      reading.set(id, state);
+      let first = created;
+      try {
+        do {
+          state.again = false;
+          const document = await get(id);
+          if (state.deleted || stopped) return;
+          if (!document) continue;
+          const isNew = first;
+          first = false;
+          deliver(() =>
+            isNew
+              ? handlers.onCreate?.(document)
+              : handlers.onUpdate?.(document),
+          );
+        } while (state.again);
+      } catch (error) {
+        deliver(() => handlers.onError?.(error));
+      } finally {
+        reading.delete(id);
+      }
+    }
+    const leave = connection.add(
+      { kind: "collection", name },
+      {
+        event(data) {
+          const { type, id } = data as { type: string; id: string };
+          const current = reading.get(id);
+          if (type === "deleted") {
+            if (current) current.deleted = true;
+            deliver(() => handlers.onDelete?.(id));
+          } else if (current) {
+            current.again = true;
+          } else {
+            void read(id, type === "created");
+          }
+        },
+        reconnected: () => deliver(() => handlers.onReconnect?.()),
+        failed: (error) => deliver(() => handlers.onError?.(error)),
+      },
+    );
+    return () => {
+      stopped = true;
+      leave();
+    };
+  }
+
+  function channel<T>(name: string): Channel<T> {
+    if (typeof name !== "string" || !COLLECTION_NAME.test(name)) {
+      throw new DropsiteError(
+        "invalid_channel_name",
+        "Channel names are 1 to 63 characters: lowercase letters, digits, _ and -, starting with a letter.",
+      );
+    }
+    return {
+      name,
+      subscribe: (handler) =>
+        connection.add(
+          { kind: "channel", name },
+          {
+            event: (message) => handler(message as ChannelMessage<T>),
+            reconnected: () => {},
+            failed: (error) =>
+              console.warn(`dropsite: channel ${name}: ${error.message}`),
+          },
+        ),
+      publish: async (data) =>
+        api<void>({
+          method: "POST",
+          path: `/sites/${(await getSession()).site}/channels/${name}/messages`,
+          body: { data },
+        }),
+    };
+  }
+
   function collection<T>(name: string): Collection<T> {
     if (typeof name !== "string" || !COLLECTION_NAME.test(name)) {
       throw new DropsiteError(
@@ -214,8 +330,18 @@ export function createDropsite(env: DropsiteEnvironment): Dropsite {
       const s = await getSession();
       return `/sites/${s.site}/collections/${name}/documents`;
     };
+    const get = async (id: string) =>
+      orNull(
+        api<Document<T>>({
+          method: "GET",
+          path: `${await base()}/${encodeURIComponent(id)}`,
+        }),
+        "document_not_found",
+      );
     return {
       name,
+      get,
+      subscribe: (handlers) => watch<T>(name, get, handlers),
       create: async (data, options = {}) =>
         api<Document<T>>({
           method: "POST",
@@ -225,14 +351,6 @@ export function createDropsite(env: DropsiteEnvironment): Dropsite {
               ? { data }
               : { data, visibility: options.visibility },
         }),
-      get: async (id) =>
-        orNull(
-          api<Document<T>>({
-            method: "GET",
-            path: `${await base()}/${encodeURIComponent(id)}`,
-          }),
-          "document_not_found",
-        ),
       list: async (options = {}) =>
         api<DocumentList<T>>({
           method: "GET",
@@ -284,10 +402,12 @@ export function createDropsite(env: DropsiteEnvironment): Dropsite {
           throw networkError(error);
         }
         if (!res.ok && res.status !== 204) throw await errorFrom(res);
+        connection.close();
         session = null;
       },
     },
     db: { collection },
+    realtime: { channel },
     ai: {
       chat(messages, options = {}) {
         return chatStream(async () => {

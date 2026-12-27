@@ -68,6 +68,7 @@ interface SiteRow {
   live_deploy_id: string | null;
   last_deployed_at: Date | null;
   ai: boolean;
+  realtime_epoch: number;
 }
 interface DeployRow {
   id: string;
@@ -101,6 +102,7 @@ const toSite = (row: SiteRow): SiteRecord => ({
   liveDeployId: row.live_deploy_id,
   lastDeployedAt: iso(row.last_deployed_at),
   ai: row.ai,
+  realtimeEpoch: row.realtime_epoch,
 });
 
 const toDeploy = (row: DeployRow): DeployRecord => ({
@@ -133,7 +135,7 @@ const toAccountToken = (row: TokenRow): AccountTokenRecord => ({
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const SITE_COLUMNS =
-  "id, name, owner_id, visibility, created_at, live_deploy_id, last_deployed_at, ai";
+  "id, name, owner_id, visibility, created_at, live_deploy_id, last_deployed_at, ai, realtime_epoch";
 const DEPLOY_COLUMNS =
   "d.id, d.seq, s.name AS site_name, d.status, d.created_by, d.created_at, d.expires_at, d.finalized_at, d.files";
 
@@ -781,6 +783,15 @@ export function createPostgresRegistry(
           clientName: row.client_name,
         };
       });
+    },
+
+    async bumpRealtimeEpoch(siteId) {
+      const { rows } = await pool.query<{ realtime_epoch: number }>(
+        `UPDATE sites SET realtime_epoch = realtime_epoch + 1 WHERE id = $1
+         RETURNING realtime_epoch`,
+        [siteId],
+      );
+      return rows[0]?.realtime_epoch ?? 0;
     },
 
     async setSiteAi(name, ai) {

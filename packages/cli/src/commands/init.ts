@@ -51,6 +51,7 @@ export const AGENT_FILES = [
   ".claude/skills/dropsite-files/SKILL.md",
   ".claude/skills/dropsite-auth/SKILL.md",
   ".claude/skills/dropsite-ai/SKILL.md",
+  ".claude/skills/dropsite-realtime/SKILL.md",
 ] as const;
 
 const templatePath = (file: string) =>

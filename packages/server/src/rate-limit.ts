@@ -125,6 +125,14 @@ export function createRateLimiter(
         60,
         "aiCallsPerMinute",
       ),
+    /** Channel messages: per user, per site, per minute. */
+    publish: (userId: string, siteId: string) =>
+      hit(
+        `publish:${userId}:${siteId}`,
+        limits.publishesPerMinute,
+        60,
+        "publishesPerMinute",
+      ),
     /** Reads without a token on public sites: per client IP, per minute. */
     anonymousRead: (ip: string) =>
       hit(
