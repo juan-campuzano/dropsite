@@ -2,7 +2,7 @@ import { execSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { expect } from "vitest";
 import { uniqueName, type TestUser } from "./admin.js";
-import { api } from "./api.js";
+import { api, upload, UPLOADED } from "./api.js";
 import { apiOrigin, Browser, formFields } from "./browser.js";
 import { config, siteUrl } from "./config.js";
 import { createAndUpload, finalize, sha } from "./deploy.js";
@@ -143,12 +143,8 @@ export async function readyFile(
     body: { name, size: bytes.length, contentType, sha256: sha(bytes) },
   });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
-  const put = await fetch(created.body.upload.url, {
-    method: created.body.upload.method,
-    headers: created.body.upload.headers,
-    body: new Uint8Array(bytes),
-  });
-  expect(put.status).toBe(204);
+  const put = await upload(created.body.upload, bytes);
+  expect(put.status).toBe(UPLOADED);
   const done = await api(
     "POST",
     `/sites/${site}/files/${created.body.file.id}/complete`,

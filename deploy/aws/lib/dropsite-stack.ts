@@ -393,6 +393,7 @@ export class DropsiteStack extends Stack {
     output("BucketName", bucket.bucketName);
     output("KeyValueStoreArn", store.keyValueStoreArn);
     output("ApiDistributionDomain", apiDistribution.distributionDomainName);
+    output("ApiFunctionName", api.functionName);
     output("ApiUrl", `https://${apiHost}`);
     output("SitesUrl", `https://<name>.${appsDomain}`);
   }

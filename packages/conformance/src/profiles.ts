@@ -46,6 +46,8 @@ export const PROFILES = {
     DROPSITE_RESERVED_NAMES: "medium",
     DROPSITE_SIGNUP: "closed",
   },
+  // The criteria only a real AWS deployment has (test/aws-live.test.ts).
+  live: { DROPSITE_RESERVED_NAMES: "medium" },
   // Criteria that use up per-client-IP limits nobody can configure (device
   // flow starts, failed sign-ins), kept in the registry across restarts.
   // conformance.sh runs this profile last.

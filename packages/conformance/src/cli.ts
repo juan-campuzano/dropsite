@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { config } from "./config.js";
+import { edgeChanged } from "./transport.js";
 
 export interface CliRun {
   code: number;
@@ -13,6 +14,10 @@ export interface CliRun {
 /** A fresh, empty CLI configuration directory. */
 export const freshHome = () =>
   mkdtempSync(path.join(tmpdir(), "dropsite-conformance-"));
+
+const noteEdgeChange = (args: string[]) => {
+  if (["deploy", "rm", "visibility"].includes(args[0]!)) edgeChanged();
+};
 
 /** Runs the built CLI with no terminal on stdin and the given config home. */
 export function dropsite(
@@ -34,6 +39,7 @@ export function dropsite(
     encoding: "utf8",
     timeout: 120_000,
   });
+  noteEdgeChange(args);
   return { code: res.status ?? -1, stdout: res.stdout, stderr: res.stderr };
 }
 
@@ -80,6 +86,7 @@ export function dropsiteAsync(
     child.on("error", reject);
     child.on("close", (code) => {
       clearTimeout(timer);
+      noteEdgeChange(args);
       resolve({ code: code ?? -1, stdout, stderr });
     });
   });

@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { either } from "../src/config.js";
 import { newUser, uniqueName } from "../src/admin.js";
 import { api, upload } from "../src/api.js";
 import {
@@ -94,7 +95,8 @@ describeProfile("default", "ownership and sites", () => {
       (await api("DELETE", `/sites/${site}`, { token: ana.token })).status,
     ).toBe(204);
     const res = await upload(created.body.uploads[0], "never");
-    expect([403, 410]).toContain(res.status);
+    // S3 cannot know the site is gone: the upload may succeed.
+    expect(either([403, 410], [200])).toContain(res.status);
     expect((await edgeGet(site, "/")).status).toBe(404);
   });
 });

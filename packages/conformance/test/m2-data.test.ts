@@ -1,5 +1,6 @@
 import { beforeAll, expect, test } from "vitest";
-import { api } from "../src/api.js";
+import { either } from "../src/config.js";
+import { api, upload, UPLOADED } from "../src/api.js";
 import { rawRequest } from "../src/browser.js";
 import { createAndUpload, finalize, sha } from "../src/deploy.js";
 import {
@@ -453,12 +454,7 @@ describeProfile("default", "files (M2-FILES, M2-ISO-007)", () => {
       sha256: sha(bytes),
     });
     expect(created.status).toBe(201);
-    const put = await fetch(created.body.upload.url, {
-      method: created.body.upload.method,
-      headers: created.body.upload.headers,
-      body: new Uint8Array(bytes),
-    });
-    expect(put.status).toBe(204);
+    expect((await upload(created.body.upload, bytes)).status).toBe(UPLOADED);
     const done = await api(
       "POST",
       `/sites/${site}/files/${created.body.file.id}/complete`,
@@ -486,11 +482,7 @@ describeProfile("default", "files (M2-FILES, M2-ISO-007)", () => {
     const early = await complete();
     expect(early.status).toBe(409);
     expect(early.body.error.code).toBe("file_incomplete");
-    await fetch(created.body.upload.url, {
-      method: "PUT",
-      headers: created.body.upload.headers,
-      body: new Uint8Array(bytes),
-    });
+    await upload(created.body.upload, bytes);
     expect((await complete()).status).toBe(200);
     expect((await complete()).status).toBe(200);
   });
@@ -503,24 +495,20 @@ describeProfile("default", "files (M2-FILES, M2-ISO-007)", () => {
       contentType: "text/plain",
       sha256: sha(bytes),
     });
-    const put = (body: string) =>
-      fetch(created.body.upload.url, {
-        method: "PUT",
-        headers: created.body.upload.headers,
-        body,
-      });
-    const wrong = await put("abd");
-    expect(wrong.status).toBe(422);
-    expect(((await wrong.json()) as any).error.code).toBe("hash_mismatch");
+    const wrong = await upload(created.body.upload, "abd");
+    expect([wrong.status, wrong.body?.error.code]).toEqual(
+      either([422, "hash_mismatch"], [400, "BadDigest"]),
+    );
     const incomplete = await api(
       "POST",
       `/sites/${site}/files/${created.body.file.id}/complete`,
       { token: benSite },
     );
     expect(incomplete.body.error.code).toBe("file_incomplete");
-    const extra = await put("abcd");
-    expect(extra.status).toBe(422);
-    expect(((await extra.json()) as any).error.code).toBe("size_mismatch");
+    const extra = await upload(created.body.upload, "abcd");
+    expect([extra.status, extra.body?.error.code]).toEqual(
+      either([422, "size_mismatch"], [403, "SignatureDoesNotMatch"]),
+    );
   });
 
   test("M2-FILES-004 a file over 10 MiB is refused at create", async () => {

@@ -116,9 +116,14 @@ describeProfile("default", "edge", () => {
     const h = await edge("HEAD", siteHost(live), "/");
     expect(h.status).toBe(g.status);
     expect(h.body.length).toBe(0);
-    const { date: _a, ...gh } = g.headers;
-    const { date: _b, ...hh } = h.headers;
-    expect(hh).toEqual(gh);
+    // Without what differs on every request, the CDN's own headers included.
+    const stable = (headers: typeof g.headers) =>
+      Object.fromEntries(
+        Object.entries(headers).filter(
+          ([name]) => !/^(date|age|via|x-cache|x-amz-cf-.*)$/.test(name),
+        ),
+      );
+    expect(stable(h.headers)).toEqual(stable(g.headers));
   });
 
   test("M1-EDGE-011 Content-Type follows the table; unknown extensions are application/octet-stream", async () => {

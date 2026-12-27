@@ -1,4 +1,5 @@
 import { beforeAll, expect, test } from "vitest";
+import { uniqueName } from "../src/admin.js";
 import { api } from "../src/api.js";
 import {
   apiOrigin,
@@ -7,7 +8,7 @@ import {
   rawRequest,
   type BrowserResponse,
 } from "../src/browser.js";
-import { config } from "../src/config.js";
+import { config, COOKIE, onAws } from "../src/config.js";
 import {
   adminCommand,
   cast,
@@ -37,7 +38,7 @@ async function codeUrl(person: Person, site: string): Promise<string> {
 }
 
 const setsSiteCookie = (res: BrowserResponse) =>
-  res.setCookies.some((c) => c.startsWith("ds_site="));
+  res.setCookies.some((c) => c.startsWith(`${COOKIE.site}=`));
 
 describeProfile("default", "site sign-in (M2-SIGNIN)", () => {
   let ana: Person;
@@ -93,7 +94,7 @@ describeProfile("default", "site sign-in (M2-SIGNIN)", () => {
     expect(allowed.last.text).toBe("body{color:red}");
     const callback = allowed.hops.find((h) => h.url.includes("/_ds/callback"));
     expect(callback).toBeDefined();
-    expect(ben.browser.cookie(siteOrigin(site), "ds_site")).toBeTruthy();
+    expect(ben.browser.cookie(siteOrigin(site), COOKIE.site)).toBeTruthy();
   });
 
   test("M2-SIGNIN-002 the ds_site cookie is HttpOnly, SameSite=Lax, Path=/ and host-only", async () => {
@@ -109,7 +110,9 @@ describeProfile("default", "site sign-in (M2-SIGNIN)", () => {
     const callback = await person.browser.request(
       posted.first.header("location")!,
     );
-    const cookie = callback.setCookies.find((c) => c.startsWith("ds_site="))!;
+    const cookie = callback.setCookies.find((c) =>
+      c.startsWith(`${COOKIE.site}=`),
+    )!;
     expect(cookie).toMatch(/;\s*HttpOnly/i);
     expect(cookie).toMatch(/;\s*SameSite=Lax/i);
     expect(cookie).toMatch(/;\s*Path=\/(;|$)/i);
@@ -137,7 +140,7 @@ describeProfile("default", "site sign-in (M2-SIGNIN)", () => {
     expect(last.status).toBe(403);
     expect(last.header("location")).toBeUndefined();
     expect(hops.some((h) => h.url.includes("/_ds/callback"))).toBe(false);
-    expect(dee.browser.cookie(siteOrigin(site), "ds_site")).toBeUndefined();
+    expect(dee.browser.cookie(siteOrigin(site), COOKIE.site)).toBeUndefined();
   });
 
   test("M2-SIGNIN-006 an invited but unverified email is told to verify, then gets in", async () => {
@@ -197,7 +200,9 @@ describeProfile("default", "site sign-in (M2-SIGNIN)", () => {
       h.url.includes("/_ds/callback"),
     );
     expect(callback?.url).toContain("error=access_denied");
-    expect(person.browser.cookie(siteOrigin(site), "ds_site")).toBeUndefined();
+    expect(
+      person.browser.cookie(siteOrigin(site), COOKIE.site),
+    ).toBeUndefined();
     const again = await person.browser.go(
       `${siteOrigin(site)}/_ds/login?return=%2F`,
     );
@@ -221,7 +226,7 @@ describeProfile("default", "site sign-in (M2-SIGNIN)", () => {
     expect(first.status).toBe(302);
     expect(setsSiteCookie(first)).toBe(true);
     jar.set("ds_auth", flowCookie);
-    jar.delete("ds_site");
+    jar.delete(COOKIE.site);
     const second = await ana.browser.request(url);
     expect(second.status).toBe(400);
     expect(setsSiteCookie(second)).toBe(false);
@@ -339,9 +344,9 @@ describeProfile("default", "site sessions (M2-SESSION)", () => {
 
   test("M2-SESSION-003 a session cookie for site A means nothing on site B", async () => {
     await signInToSite(ben, site);
-    const cookie = ben.browser.cookie(siteOrigin(site), "ds_site")!;
+    const cookie = ben.browser.cookie(siteOrigin(site), COOKIE.site)!;
     const res = await rawRequest(`${siteOrigin(other)}/_ds/session`, {
-      headers: { cookie: `ds_site=${cookie}` },
+      headers: { cookie: `${COOKIE.site}=${cookie}` },
     });
     expect(res.json().user).toBeNull();
   });
@@ -361,7 +366,9 @@ describeProfile("default", "site sessions (M2-SESSION)", () => {
     );
     expect(session.json().user).toBeNull();
     expect(
-      session.setCookies.some((c) => /^ds_site=;|Max-Age=0/i.test(c)),
+      session.setCookies.some((c) =>
+        new RegExp(`^${COOKIE.site}=;|Max-Age=0`, "i").test(c),
+      ),
     ).toBe(true);
     const res = await api("GET", `/sites/${own}/collections/x/documents`, {
       token,
@@ -379,14 +386,14 @@ describeProfile("default", "site sessions (M2-SESSION)", () => {
       });
       expect(res.status).toBe(403);
       expect(res.json().error.code).toBe("forbidden_origin");
-      expect(ben.browser.cookie(siteOrigin(site), "ds_site")).toBeTruthy();
+      expect(ben.browser.cookie(siteOrigin(site), COOKIE.site)).toBeTruthy();
     }
     const res = await ben.browser.request(`${siteOrigin(site)}/_ds/logout`, {
       method: "POST",
       headers: { origin: siteOrigin(site) },
     });
     expect(res.status).toBe(204);
-    expect(ben.browser.cookie(siteOrigin(site), "ds_site")).toBeUndefined();
+    expect(ben.browser.cookie(siteOrigin(site), COOKIE.site)).toBeUndefined();
   });
 
   test("M2-SESSION-009 withdrawing consent ends the site token and asks again", async () => {
@@ -494,9 +501,9 @@ describeProfile("default", "edge (M2-EDGE)", () => {
   test("M2-EDGE-005 a session for site A is not accepted on site B", async () => {
     const other = await liveSite(ana, "private");
     await invite(ana, other, ben.email);
-    const cookie = ben.browser.cookie(siteOrigin(site), "ds_site")!;
+    const cookie = ben.browser.cookie(siteOrigin(site), COOKIE.site)!;
     const res = await rawRequest(`${siteOrigin(other)}/`, {
-      headers: { cookie: `ds_site=${cookie}` },
+      headers: { cookie: `${COOKIE.site}=${cookie}` },
     });
     expect(res.status).toBe(302);
     expect(res.header("location")).toMatch(/^\/_ds\/login/);
@@ -532,10 +539,10 @@ describeProfile("default", "edge (M2-EDGE)", () => {
   });
 
   test("M2-EDGE-011 a forged site session is sent to sign in", async () => {
-    const cookie = ben.browser.cookie(siteOrigin(site), "ds_site")!;
+    const cookie = ben.browser.cookie(siteOrigin(site), COOKIE.site)!;
     const forged = `${cookie.slice(0, -2)}${cookie.endsWith("AA") ? "BB" : "AA"}`;
     const res = await rawRequest(`${siteOrigin(site)}/`, {
-      headers: { cookie: `ds_site=${forged}` },
+      headers: { cookie: `${COOKIE.site}=${forged}` },
     });
     expect(res.status).toBe(302);
     expect(res.header("location")).toMatch(/^\/_ds\/login/);
@@ -636,6 +643,17 @@ describeProfile("default", "CORS (M2-CORS)", () => {
     expect(
       allowed.header("access-control-allow-headers")?.toLowerCase(),
     ).toMatch(/content-type/);
+
+    // The S3 bucket has one rule, for every site origin.
+    if (onAws) {
+      const other = siteOrigin(uniqueName("other"));
+      const any = await rawRequest(url.toString(), {
+        method: "OPTIONS",
+        headers: { origin: other, "access-control-request-method": "PUT" },
+      });
+      expect(any.header("access-control-allow-origin")).toBe(other);
+      return;
+    }
 
     const deploy = await api("POST", `/sites/${site}/deploys`, {
       token: ana.token,

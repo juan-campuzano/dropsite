@@ -1,4 +1,5 @@
-import { config } from "./config.js";
+import { config, either, onAws } from "./config.js";
+import { edgeChanged } from "./transport.js";
 import { validateResponse } from "./openapi.js";
 
 export interface ApiResponse<T = any> {
@@ -30,24 +31,45 @@ export async function api<T = any>(
     body = JSON.stringify(options.body);
   }
   const res = await fetch(`${config.apiUrl}${path}`, { method, headers, body });
+  // What changes the edge: claim, visibility and delete of a site, and finalize.
+  if (
+    method !== "GET" &&
+    res.ok &&
+    /^\/sites(\/[^/]+)?$|\/finalize$/.test(path)
+  )
+    edgeChanged();
   const text = await res.text();
   const parsed = text === "" ? undefined : (JSON.parse(text) as T);
   validateResponse(method, path, res.status, res.headers, parsed);
   return { status: res.status, headers: res.headers, body: parsed as T };
 }
 
-/** Sends a blob to an upload URL exactly as the create response says. */
+/** What a successful upload answers: the API says 204, S3 says 200. */
+export const UPLOADED = either(204, 200);
+
+/**
+ * Sends a blob to an upload URL exactly as the create response says. On AWS
+ * S3 answers instead of the API, so a refusal is its `<Code>`, as `error.code`.
+ */
 export async function upload(
   u: { url: string; method: string; headers: Record<string, string> },
   content: string | Buffer,
 ): Promise<ApiResponse> {
   const body = typeof content === "string" ? content : new Uint8Array(content);
-  const res = await fetch(u.url, {
-    method: u.method,
-    headers: u.headers,
-    body,
-  });
+  const headers = { ...u.headers };
+  // fetch sets it from the body, as a browser does; S3 compares it with the
+  // signed one.
+  if (onAws) delete headers["content-length"];
+  const res = await fetch(u.url, { method: u.method, headers, body });
   const text = await res.text();
+  if (onAws) {
+    const code = /<Code>([^<]+)<\/Code>/.exec(text)?.[1];
+    return {
+      status: res.status,
+      headers: res.headers,
+      body: code ? { error: { code } } : undefined,
+    };
+  }
   const parsed = text === "" ? undefined : JSON.parse(text);
   const path = new URL(u.url).pathname.replace(
     new URL(config.apiUrl).pathname,

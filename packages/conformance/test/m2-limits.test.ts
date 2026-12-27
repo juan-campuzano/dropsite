@@ -1,4 +1,5 @@
 import { beforeAll, expect, test } from "vitest";
+import { COOKIE } from "../src/config.js";
 import { uniqueName } from "../src/admin.js";
 import { api } from "../src/api.js";
 import { apiOrigin, Browser, formFields } from "../src/browser.js";
@@ -112,7 +113,7 @@ describeProfile("limits", "device flow and sign-in limits", () => {
     expect(unknown.first.text).toContain("Email or password is incorrect.");
     for (const res of [wrong, unknown])
       expect(
-        res.first.setCookies.some((c) => c.startsWith("ds_session=")),
+        res.first.setCookies.some((c) => c.startsWith(`${COOKIE.session}=`)),
       ).toBe(false);
   });
 
@@ -147,7 +148,7 @@ describeProfile("limits", "device flow and sign-in limits", () => {
     const right = await signIn(new Browser(), ana.email, ana.password);
     expect(right.first.status).toBe(429);
     expect(
-      right.first.setCookies.some((c) => c.startsWith("ds_session=")),
+      right.first.setCookies.some((c) => c.startsWith(`${COOKIE.session}=`)),
     ).toBe(false);
   });
 });

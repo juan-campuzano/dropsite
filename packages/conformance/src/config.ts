@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 /**
  * Where the deployment under test is. Defaults match deploy/docker.
  *
+ * CONFORMANCE_TARGET    `aws` for an AWS deployment (deploy/aws/conformance.sh)
  * CONFORMANCE_API_URL   API base URL ending in /v1
  * CONFORMANCE_EDGE      host:port that answers <name>.<apps domain> (requests carry the Host header)
  * CONFORMANCE_APPS      apps domain with port, as in site URLs
@@ -11,7 +12,11 @@ import { fileURLToPath } from "node:url";
  */
 export const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 
+export const onAws = process.env.CONFORMANCE_TARGET === "aws";
+
 export const config = {
+  /** How long the edge may serve the old state after a change. */
+  consistencyMs: onAws ? 30_000 : 0,
   apiUrl: (
     process.env.CONFORMANCE_API_URL ?? "http://api.localhost:8080/v1"
   ).replace(/\/+$/, ""),
@@ -26,3 +31,14 @@ export const config = {
 
 export const siteUrl = (name: string) =>
   `${new URL(config.apiUrl).protocol}//${name}.${config.apps}/`;
+
+/** `docker` or `aws`, for an expectation that differs between them. */
+export const either = <T>(docker: T, aws: T): T => (onAws ? aws : docker);
+
+const secure = config.apiUrl.startsWith("https:");
+
+/** The cookie names, which take `__Host-` over HTTPS. */
+export const COOKIE = {
+  session: secure ? "__Host-ds_session" : "ds_session",
+  site: secure ? "__Host-ds_site" : "ds_site",
+};

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Checks the milestones' first exit criterion: every acceptance criterion in
-// spec/milestone-1/acceptance.md and spec/milestone-2/acceptance.md has a
-// test whose title starts with its ID. Searches test files (*.test.ts) and
-// deploy/docker/*.sh steps.
+// spec/milestone-{1,2,3}/acceptance.md has a test whose title starts with its
+// ID. Searches test files (*.test.ts) in packages/ and deploy/aws, and the
+// steps of the scripts in deploy/docker and deploy/aws.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
-const MILESTONES = ["milestone-1", "milestone-2"];
+const MILESTONES = ["milestone-1", "milestone-2", "milestone-3"];
 // Criteria whose test lands with a later issue. Empty this list as they land.
 const PENDING = new Map();
 
@@ -19,17 +19,21 @@ const ids = MILESTONES.flatMap((m) =>
   ].map((match) => match[1]),
 );
 
-const sources = readdirSync(join(root, "deploy/docker"))
-  .filter((name) => name.endsWith(".sh"))
-  .map((name) => join(root, "deploy/docker", name));
-(function walk(dir) {
+const sources = ["deploy/docker", "deploy/aws"].flatMap((dir) =>
+  readdirSync(join(root, dir))
+    .filter((name) => name.endsWith(".sh"))
+    .map((name) => join(root, dir, name)),
+);
+function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
     const path = join(dir, entry.name);
     if (entry.isDirectory()) walk(path);
     else if (entry.name.endsWith(".test.ts")) sources.push(path);
   }
-})(join(root, "packages"));
+}
+walk(join(root, "packages"));
+walk(join(root, "deploy/aws/test"));
 
 const covered = new Map();
 for (const file of sources) {
@@ -37,7 +41,7 @@ for (const file of sources) {
   // A test or describe title, or a script step, that starts with the ID
   // ("M2-X-001 ..."), or names several ("M2-X-001, M2-X-002 and M2-X-003 ...").
   for (const m of text.matchAll(
-    /(?:test\(|describe\(|step )\s*["'`]((?:M\d-[A-Z-]+-\d{3}(?: and |, )?)+)/g,
+    /(?:test\(|test\.(?:skipIf|runIf)\([^)]*\)\(|describe\(|step )\s*["'`]((?:M\d-[A-Z-]+-\d{3}(?: and |, )?)+)/g,
   )) {
     for (const id of m[1].match(/M\d-[A-Z-]+-\d{3}/g)) {
       if (!covered.has(id)) covered.set(id, new Set());

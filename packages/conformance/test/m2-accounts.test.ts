@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "vitest";
+import { COOKIE } from "../src/config.js";
 import { uniqueName } from "../src/admin.js";
 import { api } from "../src/api.js";
 import { apiOrigin, Browser, formFields } from "../src/browser.js";
@@ -53,7 +54,7 @@ describeProfile("default", "accounts (M2-ACCT)", () => {
       { follow: false },
     );
     expect(first.status).toBe(302);
-    expect(browser.cookie(apiOrigin, "ds_session")).toBeTruthy();
+    expect(browser.cookie(apiOrigin, COOKIE.session)).toBeTruthy();
     const person = { browser } as Person;
     const token = await deviceToken(person);
     const me = await api("GET", "/me", { token });
@@ -70,7 +71,7 @@ describeProfile("default", "accounts (M2-ACCT)", () => {
     const res = await passwordSignIn(browser, ana.email, ana.password);
     expect(res.first.status).toBe(302);
     const cookie = res.first.setCookies.find((c) =>
-      c.startsWith("ds_session="),
+      c.startsWith(`${COOKIE.session}=`),
     );
     expect(cookie).toBeDefined();
     expect(cookie).toMatch(/;\s*HttpOnly/i);
@@ -83,7 +84,7 @@ describeProfile("default", "accounts (M2-ACCT)", () => {
   });
 
   test("M2-ACCT-006 the platform session cookie alone does not authenticate the API", async () => {
-    const cookie = `ds_session=${ana.browser.cookie(apiOrigin, "ds_session")}`;
+    const cookie = `${COOKIE.session}=${ana.browser.cookie(apiOrigin, COOKIE.session)}`;
     const res = await api("GET", "/me", { headers: { cookie } });
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe("unauthenticated");
@@ -133,7 +134,7 @@ describeProfile("default", "accounts (M2-ACCT)", () => {
       { origin: evil, follow: false },
     );
     expect(logout.first.status).toBe(403);
-    expect(ana.browser.cookie(apiOrigin, "ds_session")).toBeTruthy();
+    expect(ana.browser.cookie(apiOrigin, COOKIE.session)).toBeTruthy();
 
     const start = await startDevice("evil test");
     const page = await ana.browser.go(
