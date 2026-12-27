@@ -82,6 +82,33 @@ export interface Collection<T = Record<string, unknown>> {
   delete(id: string): Promise<void>;
 }
 
+export interface ChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+/** How a chat ended. `usage` is null when the provider reported none. */
+export interface ChatDone {
+  text: string;
+  finishReason: "stop" | "length";
+  usage: { inputTokens: number; outputTokens: number } | null;
+}
+
+/** The answer of `ai.chat`: iterate it for the pieces of text as they arrive. */
+export interface ChatStream extends AsyncIterable<string> {
+  readonly done: Promise<ChatDone>;
+  text(): Promise<string>;
+}
+
+/** The caller's AI tokens used today on this site. */
+export interface AiUsage {
+  enabled: boolean;
+  used: number;
+  limit: number;
+  resetsAt: string;
+  siteUsed?: number;
+}
+
 export interface Dropsite {
   auth: {
     user(): Promise<User | null>;
@@ -90,6 +117,13 @@ export interface Dropsite {
   };
   db: {
     collection<T = Record<string, unknown>>(name: string): Collection<T>;
+  };
+  ai: {
+    chat(
+      messages: ChatMessage[],
+      options?: { maxTokens?: number; signal?: AbortSignal },
+    ): ChatStream;
+    usage(): Promise<AiUsage>;
   };
   files: {
     upload(file: Blob, options?: { name?: string }): Promise<DropsiteFile>;

@@ -384,6 +384,7 @@ describe("dropsite init", () => {
       ".claude/skills/dropsite-db/SKILL.md",
       ".claude/skills/dropsite-files/SKILL.md",
       ".claude/skills/dropsite-auth/SKILL.md",
+      ".claude/skills/dropsite-ai/SKILL.md",
     ]);
   });
 

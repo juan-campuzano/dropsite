@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { ai } from "./commands/ai.js";
 import { deploy } from "./commands/deploy.js";
 import { init } from "./commands/init.js";
 import {
@@ -36,6 +37,8 @@ Commands:
   invite <email>... [--site N]    Let people open a private site
   uninvite <email>... [--site N]  Remove invites
   invites [--site N]          List a site's invites
+  ai enable|disable|usage [--site N]
+                              Turn a site's AI on or off; tokens used today
   token create --label L | list | revoke <id>
                               Manage personal access tokens
 
@@ -65,6 +68,7 @@ const COMMAND_OPTIONS = {
   invite: ["site"],
   uninvite: ["site"],
   invites: ["site"],
+  ai: ["site"],
   token: ["label"],
 } as const;
 type Command = keyof typeof COMMAND_OPTIONS;
@@ -157,6 +161,8 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
       case "invites":
         if (rest.length > 0) throw usageError("invites takes no arguments.");
         return await invites(io, out, global, { site: values.site });
+      case "ai":
+        return await ai(io, out, global, rest, { site: values.site });
       case "token":
         return await token(io, out, global, rest, { label: values.label });
       case "ls":
