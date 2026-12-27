@@ -1,5 +1,10 @@
-# @dropsite/adapter-storage-s3
+# storage-s3
 
-Implements the `SiteStorage` interface from `@dropsite/server` on top of Amazon S3.
+`SiteStorage` for the AWS deployment
+([spec/milestone-3/storage.md](../../../spec/milestone-3/storage.md)): site
+versions and user files in one private S3 bucket, and the CloudFront
+KeyValueStore saying which version of each site is live.
 
-Status: placeholder.
+The adapter works on two small interfaces, `ObjectStore` and `EdgeStore`
+(`src/stores.ts`), so that its rules are tested with in-memory stores. Their
+AWS SDK bindings are not written yet.

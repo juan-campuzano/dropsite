@@ -2,11 +2,19 @@
   "name": "@dropsite/adapter-storage-s3",
   "version": "0.0.0",
   "private": true,
-  "description": "dropsite SiteStorage adapter for Amazon S3 (placeholder).",
+  "description": "dropsite SiteStorage adapter for a private S3 bucket and a CloudFront KeyValueStore.",
   "license": "MIT",
   "type": "module",
   "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
     "@dropsite/server": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "vitest": "^4.1.12"
   }
 }
