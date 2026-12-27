@@ -12,7 +12,6 @@ const MILESTONES = ["milestone-1", "milestone-2", "milestone-3", "milestone-4"];
 // Criteria whose test lands with a later issue. Empty this list as they land.
 const PENDING = new Map(
   Object.entries({
-    "#90": range("M4-APP", 1, 2),
     "#91": range("M4-APP", 3, 8),
   }).flatMap(([issue, list]) => list.map((id) => [id, issue])),
 );

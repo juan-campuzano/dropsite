@@ -14,6 +14,8 @@ build/
 .flutter-plugins
 .flutter-plugins-dependencies
 pubspec_overrides.yaml
+# A library: its users resolve the versions.
+packages/client-dart/pubspec.lock
 
 # CDK
 cdk.out/
