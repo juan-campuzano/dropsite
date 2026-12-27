@@ -9,7 +9,7 @@ set -eu
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 compose="docker compose --project-directory $repo/deploy/docker -f $repo/deploy/docker/compose.yaml"
-profiles=${*:-"default tight many-claims short-tokens small publishing closed limits"}
+profiles=${*:-"default tight many-claims short-tokens small publishing closed ai-off ai-budget limits"}
 
 [ -f "$repo/packages/cli/dist/bin.js" ] || (cd "$repo" && pnpm --filter dropsite build)
 
@@ -21,6 +21,9 @@ for profile in $profiles; do
 		DROPSITE_MAX_DOCUMENTS_PER_SITE DROPSITE_MAX_COLLECTIONS_PER_SITE DROPSITE_RATE_WRITES_PER_MINUTE \
 		DROPSITE_MAX_SITE_UPLOAD_BYTES DROPSITE_PUBLISHERS DROPSITE_MAX_FILES_PER_SITE DROPSITE_SIGNUP
 	export DROPSITE_RESERVED_NAMES=medium
+	# A fake server (the Compose "test-ai" profile) stands in for the model.
+	export DROPSITE_AI_PROVIDER=openai-compatible DROPSITE_AI_MODEL=fake-model \
+		DROPSITE_AI_BASE_URL=http://fake-ai:8090/v1
 	# Email goes to Mailpit (the Compose "mail" profile) for M2-ACCT-007 and 008.
 	export DROPSITE_SMTP_URL=smtp://mailpit:1025 DROPSITE_MAIL_FROM=dropsite@example.com
 	case "$profile" in
@@ -37,9 +40,10 @@ for profile in $profiles; do
 			;;
 		publishing) export DROPSITE_PUBLISHERS=all DROPSITE_MAX_FILES_PER_SITE=1 ;;
 		closed) export DROPSITE_SIGNUP=closed ;;
-		limits) ;;
+		ai-off) export DROPSITE_AI_PROVIDER= ;;
+		ai-budget | limits) ;;
 		*) echo "unknown profile $profile" >&2; exit 2 ;;
 	esac
-	$compose --profile mail up -d --force-recreate --wait --wait-timeout 120 server caddy mailpit
+	$compose --profile mail --profile test-ai up -d --force-recreate --wait --wait-timeout 120 server caddy mailpit fake-ai
 	CONFORMANCE_PROFILE="$profile" CONFORMANCE_MAILPIT="${CONFORMANCE_MAILPIT:-http://127.0.0.1:8025}" pnpm --dir "$repo" --filter @dropsite/conformance conformance
 done

@@ -26,6 +26,12 @@ export const config = {
     process.env.CONFORMANCE_ADMIN ??
     `docker compose --project-directory ${repoRoot}deploy/docker -f ${repoRoot}deploy/docker/compose.yaml exec -T server dropsite-server`,
   profile: process.env.CONFORMANCE_PROFILE ?? "default",
+  /** The fake model server the Docker run uses as its AI provider. */
+  fakeAi: process.env.CONFORMANCE_FAKE_AI ?? "http://127.0.0.1:8090",
+  /** Command that prints the server's logs (Docker). */
+  logs:
+    process.env.CONFORMANCE_LOGS ??
+    `docker compose --project-directory ${repoRoot}deploy/docker -f ${repoRoot}deploy/docker/compose.yaml logs --no-color server`,
   cli: process.env.CONFORMANCE_CLI ?? `${repoRoot}packages/cli/dist/bin.js`,
 };
 

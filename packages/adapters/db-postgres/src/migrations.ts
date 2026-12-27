@@ -304,4 +304,24 @@ CREATE POLICY files_expiry ON files FOR ALL TO dropsite_maintenance
   WITH CHECK (false);
 `,
   },
+  {
+    version: 6,
+    name: "ai switch and token usage",
+    sql: `
+ALTER TABLE sites ADD COLUMN ai boolean NOT NULL DEFAULT false;
+
+-- Tokens counted per UTC day: by each user on each site, and in total.
+CREATE TABLE ai_usage (
+  day      date NOT NULL,
+  site_id  text NOT NULL,
+  user_id  text NOT NULL,
+  tokens   bigint NOT NULL CHECK (tokens >= 0),
+  PRIMARY KEY (day, site_id, user_id)
+);
+CREATE TABLE ai_instance_usage (
+  day     date PRIMARY KEY,
+  tokens  bigint NOT NULL CHECK (tokens >= 0)
+);
+`,
+  },
 ];

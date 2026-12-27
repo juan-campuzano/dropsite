@@ -38,6 +38,7 @@ export function siteJson(site: SiteRecord, config: Config) {
     name: site.name,
     url: siteUrl(site.name, config.apiOrigin, config.appsDomain),
     visibility: site.visibility,
+    ai: site.ai,
     ownerId: site.ownerId,
     createdAt: site.createdAt,
     liveDeployId: site.liveDeployId,
@@ -95,7 +96,10 @@ function parseClaim(body: unknown): {
   return { name, visibility };
 }
 
-function parseVisibilityUpdate(body: unknown): Visibility {
+function parseSiteUpdate(body: unknown): {
+  visibility?: Visibility;
+  ai?: boolean;
+} {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new ApiError(
       "invalid_request",
@@ -103,23 +107,33 @@ function parseVisibilityUpdate(body: unknown): Visibility {
     );
   }
   const record = body as Record<string, unknown>;
-  const extra = Object.keys(record).filter((key) => key !== "visibility");
+  const extra = Object.keys(record).filter(
+    (key) => key !== "visibility" && key !== "ai",
+  );
   if (extra.length > 0) {
     throw new ApiError(
       "invalid_request",
-      `Only visibility can be changed, not ${extra[0]}.`,
+      `Only visibility and ai can be changed, not ${extra[0]}.`,
       { details: { field: extra[0] } },
     );
   }
-  const { visibility } = record;
-  if (typeof visibility !== "string" || !VISIBILITIES.has(visibility)) {
+  const { visibility, ai } = record;
+  if (
+    (visibility !== undefined || ai === undefined) &&
+    (typeof visibility !== "string" || !VISIBILITIES.has(visibility))
+  ) {
     throw new ApiError(
       "invalid_request",
-      "visibility is required and must be one of private, signed-in or public.",
+      "visibility must be one of private, signed-in or public.",
       { details: { field: "visibility" } },
     );
   }
-  return visibility as Visibility;
+  if (ai !== undefined && typeof ai !== "boolean") {
+    throw new ApiError("invalid_request", "ai must be true or false.", {
+      details: { field: "ai" },
+    });
+  }
+  return { visibility: visibility as Visibility | undefined, ai };
 }
 
 /** `/sites` and `/sites/{site}` (spec/milestone-1/naming-and-ownership.md, spec/milestone-2/visibility-and-access.md). */
@@ -243,19 +257,14 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
     return c.json(siteJson(site, config), 200);
   });
 
-  api.patch("/sites/:site", async (c) => {
-    const site = await ownedSite(
-      registry,
-      c.req.param("site"),
-      c.get("user").id,
-    );
-    await rateLimits.request(c);
-    const visibility = parseVisibilityUpdate(
-      await readJsonBody(c, config.limits.maxRequestBodyBytes),
-    );
+  /** Changes the visibility of a site, and the edge's copy of it. */
+  async function changeVisibility(
+    site: SiteRecord,
+    visibility: Visibility,
+  ): Promise<SiteRecord> {
     if (visibility === site.visibility) {
       await writeEdge(site.name, site.id);
-      return c.json(siteJson(site, config), 200);
+      return site;
     }
     // Opening up: the registry first, then the edge. Restricting: the edge
     // first. Either way the edge never serves the site more openly than the
@@ -270,11 +279,42 @@ export function siteRoutes(api: ApiApp, deps: SitesDependencies): void {
       return registry.setSiteVisibility(site.name, visibility);
     });
     if (!updated) throw siteNotFound();
-    logger.info("site_visibility_changed", {
-      site: site.name,
-      visibility,
-      requestId: c.get("requestId"),
-    });
+    return updated;
+  }
+
+  api.patch("/sites/:site", async (c) => {
+    const site = await ownedSite(
+      registry,
+      c.req.param("site"),
+      c.get("user").id,
+    );
+    await rateLimits.request(c);
+    const change = parseSiteUpdate(
+      await readJsonBody(c, config.limits.maxRequestBodyBytes),
+    );
+    let updated = site;
+    if (change.visibility !== undefined) {
+      updated = await changeVisibility(site, change.visibility);
+      if (change.visibility !== site.visibility) {
+        logger.info("site_visibility_changed", {
+          site: site.name,
+          visibility: change.visibility,
+          requestId: c.get("requestId"),
+        });
+      }
+    }
+    if (change.ai !== undefined && change.ai !== updated.ai) {
+      const record = await whileCurrent(site.name, site.id, () =>
+        registry.setSiteAi(site.name, change.ai!),
+      );
+      if (!record) throw siteNotFound();
+      updated = record;
+      logger.info("site_ai_changed", {
+        site: site.name,
+        ai: change.ai,
+        requestId: c.get("requestId"),
+      });
+    }
     return c.json(siteJson(updated, config), 200);
   });
 

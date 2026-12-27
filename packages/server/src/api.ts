@@ -4,6 +4,7 @@ import { siteCors } from "./cors.js";
 import type { Config } from "./config.js";
 import { silentLogger, type Logger } from "./logger.js";
 import type {
+  AI,
   Auth,
   Database,
   Registry,
@@ -14,6 +15,7 @@ import { platformRoutes } from "./routes/platform.js";
 import { createKeyedMutex } from "./mutex.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { accessRoutes } from "./routes/access.js";
+import { aiRoutes } from "./routes/ai.js";
 import { deployRoutes } from "./routes/deploys.js";
 import { documentRoutes } from "./routes/documents.js";
 import { fileRoutes } from "./routes/files.js";
@@ -32,6 +34,11 @@ export interface ApiDependencies {
   auth: Auth;
   /** Per-site documents and file records (milestone 2). */
   database: Database;
+  /**
+   * The AI provider of `config.ai` (milestone 4). Without both, the AI
+   * operations answer `503 ai_not_configured`.
+   */
+  ai?: AI;
   /**
    * Serializes changes to one site. The default holds within this process;
    * deployments with several instances pass a shared one.
@@ -129,6 +136,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
       accessRoutes(api, routeDeps);
       documentRoutes(api, routeDeps);
       fileRoutes(api, routeDeps);
+      aiRoutes(api, { ...routeDeps, ai: deps.ai });
     },
   });
 }

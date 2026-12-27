@@ -9,6 +9,7 @@ import {
   expirePendingFiles,
   ConfigError,
   createJsonLogger,
+  deleteOldAiUsage,
   loadConfig,
   type Config,
 } from "@dropsite/server";
@@ -23,6 +24,7 @@ import {
   createSmtpMailer,
 } from "@dropsite/adapter-auth-better-auth";
 import { createStorageFsAdapter } from "@dropsite/adapter-storage-fs";
+import { createAiOpenaiCompatibleAdapter } from "@dropsite/adapter-ai-openai-compatible";
 import { ADMIN_USAGE, runAdmin } from "./admin.js";
 import { syncVisibilityMarkers } from "./markers.js";
 
@@ -82,6 +84,10 @@ async function main(argv: string[]): Promise<number> {
   try {
     config = loadConfig(process.env);
     if (!config.databaseUrl) throw new ConfigError("DATABASE_URL is not set.");
+    if (config.ai?.provider === "bedrock")
+      throw new ConfigError(
+        "DROPSITE_AI_PROVIDER=bedrock runs on AWS only. Use openai-compatible here.",
+      );
   } catch (error) {
     if (error instanceof ConfigError) {
       process.stderr.write(`dropsite-server: ${error.message}\n`);
@@ -126,7 +132,12 @@ async function main(argv: string[]): Promise<number> {
       message:
         "Build @dropsite/sdk (dist/sdk.js); /_ds/sdk.js answers 404 until then.",
     });
+  const ai =
+    config.ai?.provider === "openai-compatible"
+      ? createAiOpenaiCompatibleAdapter(config.ai)
+      : undefined;
   const app = createApi({
+    ai,
     config,
     registry,
     auth,
@@ -167,10 +178,20 @@ async function main(argv: string[]): Promise<number> {
     5 * 60 * 1000,
   );
   sweep.unref();
+  const daily = setInterval(
+    () => {
+      deleteOldAiUsage(registry, new Date()).catch((error: Error) =>
+        logger.error("ai_usage_cleanup_failed", { message: error.message }),
+      );
+    },
+    24 * 60 * 60 * 1000,
+  );
+  daily.unref();
 
   await new Promise<void>((resolve) => {
     const shutdown = () => {
       clearInterval(sweep);
+      clearInterval(daily);
       internal.close();
       server.close(() => resolve());
     };

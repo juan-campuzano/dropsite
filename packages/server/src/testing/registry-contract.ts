@@ -876,5 +876,65 @@ export function describeRegistryContract(
         ).toEqual({ kind: "invalid" });
       });
     });
+
+    describe("AI switch and usage (milestone 4)", () => {
+      const key = { siteId: "site_a", userId: ana.id, day: "2027-01-10" };
+      const max = { maxUser: 100, maxInstance: 250 };
+      const reserve = (tokens: number, k = key) =>
+        registry.reserveAiTokens(k, { tokens, ...max });
+
+      test("a claimed site has AI off until it is switched", async () => {
+        await registry.claimSite("ai-site", ana.id, claimOpts());
+        expect((await registry.getSite("ai-site"))?.ai).toBe(false);
+        expect((await registry.setSiteAi("ai-site", true))?.ai).toBe(true);
+        expect((await registry.getSite("ai-site"))?.ai).toBe(true);
+        expect(await registry.setSiteAi("no-such-site", true)).toBeNull();
+      });
+
+      test("reserves up to each budget and no further", async () => {
+        expect(await reserve(60)).toEqual({ kind: "reserved" });
+        expect(await reserve(41)).toEqual({ kind: "over", budget: "user" });
+        expect(await reserve(40)).toEqual({ kind: "reserved" });
+        const ben2 = { ...key, userId: ben.id };
+        expect(await reserve(100, ben2)).toEqual({ kind: "reserved" });
+        const other = { ...key, siteId: "site_b" };
+        expect(await reserve(51, other)).toEqual({
+          kind: "over",
+          budget: "instance",
+        });
+        // The refused call counted for nobody.
+        expect(await registry.getAiUsage(other)).toEqual({ user: 0, site: 0 });
+        expect(await registry.getAiUsage(key)).toEqual({
+          user: 100,
+          site: 200,
+        });
+        expect(await reserve(50, other)).toEqual({ kind: "reserved" });
+      });
+
+      test("adjusting corrects both counts; days are separate", async () => {
+        await reserve(90);
+        await registry.adjustAiTokens(key, -70);
+        expect(await registry.getAiUsage(key)).toEqual({ user: 20, site: 20 });
+        const tomorrow = { ...key, day: "2027-01-11" };
+        expect(await reserve(100, tomorrow)).toEqual({ kind: "reserved" });
+        await registry.deleteAiUsageBefore("2027-01-11");
+        expect(await registry.getAiUsage(key)).toEqual({ user: 0, site: 0 });
+        expect(await registry.getAiUsage(tomorrow)).toEqual({
+          user: 100,
+          site: 100,
+        });
+      });
+
+      test("concurrent reservations never overdraw", async () => {
+        const results = await Promise.all(
+          Array.from({ length: 12 }, (_, i) =>
+            reserve(30, { ...key, userId: i % 2 ? ana.id : ben.id }),
+          ),
+        );
+        // 100 a user allows 3 calls of 30 each: 6 calls, 180 tokens.
+        expect(results.filter((r) => r.kind === "reserved")).toHaveLength(6);
+        expect(await registry.getAiUsage(key)).toEqual({ user: 90, site: 180 });
+      });
+    });
   });
 }

@@ -73,6 +73,13 @@ services:
       DROPSITE_EDGE_SESSION_SECONDS: ${DROPSITE_EDGE_SESSION_SECONDS:-}
       DROPSITE_RATE_WRITES_PER_MINUTE: ${DROPSITE_RATE_WRITES_PER_MINUTE:-}
       DROPSITE_RATE_ANONYMOUS_PER_MINUTE: ${DROPSITE_RATE_ANONYMOUS_PER_MINUTE:-}
+      DROPSITE_AI_PROVIDER: ${DROPSITE_AI_PROVIDER:-}
+      DROPSITE_AI_MODEL: ${DROPSITE_AI_MODEL:-}
+      DROPSITE_AI_BASE_URL: ${DROPSITE_AI_BASE_URL:-}
+      DROPSITE_AI_API_KEY: ${DROPSITE_AI_API_KEY:-}
+      DROPSITE_AI_TOKENS_PER_USER_PER_DAY: ${DROPSITE_AI_TOKENS_PER_USER_PER_DAY:-}
+      DROPSITE_AI_TOKENS_PER_DAY: ${DROPSITE_AI_TOKENS_PER_DAY:-}
+      DROPSITE_RATE_AI_PER_MINUTE: ${DROPSITE_RATE_AI_PER_MINUTE:-}
     volumes:
       - sites:/srv/sites
     depends_on:
@@ -95,6 +102,28 @@ services:
       retries: 30
     restart: unless-stopped
 
+  # A local model (spec/milestone-4/deploy.md). Start it with
+  # `docker compose --profile ai up -d`, pull a model with
+  # `docker compose exec ollama ollama pull <model>` and set
+  # DROPSITE_AI_PROVIDER=openai-compatible, DROPSITE_AI_MODEL=<model> and
+  # DROPSITE_AI_BASE_URL=http://ollama:11434/v1.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+
+  # Stands in for a model in the conformance run; never for production.
+  fake-ai:
+    image: node:22-alpine
+    profiles: ["test-ai"]
+    command: ["node", "/srv/fake-ai.mjs"]
+    ports:
+      - "127.0.0.1:${DROPSITE_FAKE_AI_PORT:-8090}:8090"
+    volumes:
+      - ../../packages/conformance/fake-ai.mjs:/srv/fake-ai.mjs:ro
+
   # Catches email for development and the conformance run; never for
   # production. Start it with `docker compose --profile mail up -d` and set
   # DROPSITE_SMTP_URL=smtp://mailpit:1025 and DROPSITE_MAIL_FROM.
@@ -109,3 +138,4 @@ volumes:
   sites:
   pgdata:
   caddy_data:
+  ollama:

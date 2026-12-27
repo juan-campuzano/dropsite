@@ -502,7 +502,8 @@ export function siteSignInRoutes(
         html`<h1>Sign in to ${request.name}</h1>
           <p>
             <strong>${request.name}</strong> wants to know your name, email and
-            picture, and to save data and files as you on this site.
+            picture, and to save data and files as you on this
+            site${config.ai ? ", and to use this instance's AI as you" : ""}.
           </p>
           <p class="note">Signed in as ${user.email}.</p>
           <form method="post" action="/authorize">

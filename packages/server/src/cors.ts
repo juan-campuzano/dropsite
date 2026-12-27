@@ -4,11 +4,12 @@ import type { Config } from "./config.js";
 import { ApiError } from "./errors.js";
 import { isValidSiteName, siteOrigin } from "./names.js";
 
-/** `/v1/sites/{site}/collections...` and `/v1/sites/{site}/files...`: the operations site pages call. */
-const SITE_DATA_PATH = /^\/v1\/sites\/([^/]+)\/(?:collections|files)(?:\/|$)/;
+/** The operations site pages call: `/v1/sites/{site}/` + `collections`, `files` or `ai`. */
+const SITE_DATA_PATH =
+  /^\/v1\/sites\/([^/]+)\/(?:collections|files|ai)(?:\/|$)/;
 
 /**
- * CORS for the data and files operations (spec/milestone-2/site-sign-in.md#cors-on-the-api):
+ * CORS for the data, files and AI operations (spec/milestone-2/site-sign-in.md#cors-on-the-api):
  * only the path's own site origin is allowed, never with credentials.
  * Preflights are answered here, before authentication. Every other `/v1`
  * operation sends no CORS headers.

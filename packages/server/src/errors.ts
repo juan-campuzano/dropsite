@@ -36,6 +36,7 @@ export const ERROR_STATUS = {
   token_limit_reached: 403,
   origin_not_allowed: 403,
   forbidden_origin: 403,
+  ai_not_enabled: 403,
   site_not_found: 404,
   deploy_not_found: 404,
   not_found: 404,
@@ -60,7 +61,10 @@ export const ERROR_STATUS = {
   size_mismatch: 422,
   hash_mismatch: 422,
   rate_limited: 429,
+  ai_quota_exceeded: 429,
   internal_error: 500,
+  ai_unavailable: 502,
+  ai_not_configured: 503,
   service_unavailable: 503,
 } as const;
 

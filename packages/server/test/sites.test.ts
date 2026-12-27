@@ -181,6 +181,7 @@ describe("sites API", () => {
       name: "my-site",
       url: "http://my-site.apps.localhost:8080/",
       visibility: "private",
+      ai: false,
       ownerId: t.ana.id,
       createdAt: t.clock().toISOString(),
       liveDeployId: null,

@@ -134,6 +134,8 @@ export interface SiteRecord {
   createdAt: string;
   liveDeployId: string | null;
   lastDeployedAt: string | null;
+  /** Whether the owner turned the AI proxy on for the site (milestone 4). */
+  ai: boolean;
 }
 
 export type DeployStatus = "pending" | "finalized" | "superseded" | "expired";
@@ -183,7 +185,7 @@ export type CreateUserResult =
  * and claimed again, the old deploys are kept (for the cooldown period) but
  * are no longer returned for that name.
  */
-export interface Registry extends RegistryMilestone2 {
+export interface Registry extends RegistryMilestone2, RegistryMilestone4 {
   /** Resolves when the registry is reachable; used by `GET /healthz`. */
   ping(): Promise<void>;
 
@@ -626,6 +628,43 @@ export interface Auth {
   ): Promise<boolean>;
 }
 
+// ---------------------------------------------------------------------------
+// Milestone 4 (spec/milestone-4/).
+// ---------------------------------------------------------------------------
+
+/** One user's AI budget on one site, for one UTC day (`YYYY-MM-DD`). */
+export interface AiUsageKey {
+  siteId: SiteId;
+  userId: string;
+  day: string;
+}
+
+export type AiReservation =
+  | { kind: "reserved" }
+  /** The budget that has too little left. */
+  | { kind: "over"; budget: "user" | "instance" };
+
+/** AI token accounting and the site's AI switch (spec/milestone-4/ai.md). */
+export interface RegistryMilestone4 {
+  /** Returns the site after the change, or null when it does not exist. */
+  setSiteAi(name: SiteName, ai: boolean): Promise<SiteRecord | null>;
+  /**
+   * Adds `tokens` to both the user's and the instance's count for the day, or
+   * to neither when either would pass its maximum. Atomic: concurrent calls
+   * never overdraw.
+   */
+  reserveAiTokens(
+    key: AiUsageKey,
+    opts: { tokens: number; maxUser: number; maxInstance: number },
+  ): Promise<AiReservation>;
+  /** Corrects a reservation: adds `delta`, which may be negative, to both counts. */
+  adjustAiTokens(key: AiUsageKey, delta: number): Promise<void>;
+  /** Tokens counted for the day: by the user on the site, and by the whole site. */
+  getAiUsage(key: AiUsageKey): Promise<{ user: number; site: number }>;
+  /** Drops the counts of days before `day`. */
+  deleteAiUsageBefore(day: string): Promise<void>;
+}
+
 /** Publish/subscribe channels scoped to a site. */
 export interface Realtime {
   publish(site: SiteName, channel: string, event: unknown): Promise<void>;
@@ -636,16 +675,26 @@ export interface ChatMessage {
   content: string;
 }
 
-/** Streaming chat completions with token accounting. */
+/** A piece of the answer, or how it ended. `end` comes once, last. */
+export type ChatEvent =
+  | { type: "delta"; text: string }
+  | {
+      type: "end";
+      finishReason: "stop" | "length";
+      /** Absent when the provider reports none. */
+      usage?: { inputTokens: number; outputTokens: number };
+    };
+
+/** Streaming chat completions with token accounting (spec/milestone-4/ai.md). */
 export interface AI {
+  /**
+   * The operator chooses the model. Aborting `signal` stops the provider
+   * request; the iterator then throws.
+   */
   chat(
     messages: ChatMessage[],
-    opts?: { model?: string; maxTokens?: number },
-  ): AsyncIterable<{
-    delta: string;
-    inputTokens?: number;
-    outputTokens?: number;
-  }>;
+    opts: { maxTokens: number; signal: AbortSignal },
+  ): AsyncIterable<ChatEvent>;
 }
 
 /** The full set of adapters a deployment wires together. */
