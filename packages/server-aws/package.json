@@ -1,0 +1,32 @@
+{
+  "name": "@dropsite/server-aws",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The dropsite API on AWS Lambda, with db-postgres and storage-s3, and its admin commands.",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "admin": "tsx src/admin-main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cloudfront-keyvaluestore": "^3.1197.0",
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/client-ssm": "^3.1197.0",
+    "@dropsite/adapter-auth-better-auth": "workspace:*",
+    "@dropsite/adapter-db-postgres": "workspace:*",
+    "@dropsite/adapter-storage-s3": "workspace:*",
+    "@dropsite/server": "workspace:*",
+    "@dropsite/server-node": "workspace:*",
+    "hono": "^4.13.28",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.16",
+    "vitest": "^4.1.12"
+  }
+}
