@@ -84,9 +84,15 @@ export interface SiteStorage {
   /**
    * Makes the edge serve the site with this visibility (milestone 2).
    * Resolves only once the edge will use it (storage-fs: the `public`
-   * marker, created with one rename or removed with one unlink).
+   * marker, created with one rename or removed with one unlink). `siteId` is
+   * the incarnation of the name; an edge that checks site sessions itself
+   * needs it (spec/milestone-3/storage.md#visibility-and-removal).
    */
-  setVisibility(site: SiteName, visibility: Visibility): Promise<void>;
+  setVisibility(
+    site: SiteName,
+    visibility: Visibility,
+    siteId: SiteId,
+  ): Promise<void>;
 
   // User files (milestone 2, spec/milestone-2/files.md). They live beside the
   // site's versions: activating a deploy never touches them, removing the site
@@ -112,6 +118,12 @@ export interface SiteStorage {
   /** Removes a file, staged or committed. Idempotent. */
   deleteFile(site: SiteName, fileId: string): Promise<void>;
 }
+
+/**
+ * Runs `fn` while no other deploy creation, finalize, visibility change or
+ * deletion of `site` runs, in this process or any other that shares the lock.
+ */
+export type SiteLock = <T>(site: SiteName, fn: () => Promise<T>) => Promise<T>;
 
 export interface SiteRecord {
   /** Id of this incarnation of the name (milestone 2): new on every claim. */
@@ -387,6 +399,12 @@ export interface RegistryMilestone2 {
     deviceCodeHash: string,
     opts: { now: Date },
   ): Promise<DeviceCodeState>;
+
+  /**
+   * Deletes device codes that expired before `before` and returns how many.
+   * Run by scheduled maintenance.
+   */
+  deleteExpiredDeviceCodes(opts: { before: Date }): Promise<number>;
 
   /**
    * The count `hitRateLimit` has recorded for `key` in the current window,

@@ -3,7 +3,13 @@ import { bearerAuth } from "./auth.js";
 import { siteCors } from "./cors.js";
 import type { Config } from "./config.js";
 import { silentLogger, type Logger } from "./logger.js";
-import type { Auth, Database, Registry, SiteStorage } from "./ports.js";
+import type {
+  Auth,
+  Database,
+  Registry,
+  SiteLock,
+  SiteStorage,
+} from "./ports.js";
 import { platformRoutes } from "./routes/platform.js";
 import { createKeyedMutex } from "./mutex.js";
 import { createRateLimiter } from "./rate-limit.js";
@@ -26,6 +32,11 @@ export interface ApiDependencies {
   auth: Auth;
   /** Per-site documents and file records (milestone 2). */
   database: Database;
+  /**
+   * Serializes changes to one site. The default holds within this process;
+   * deployments with several instances pass a shared one.
+   */
+  siteLock?: SiteLock;
   /** The browser SDK (`@dropsite/sdk` dist/sdk.js) served at `/_ds/sdk.js`. */
   sdkScript?: string;
   logger?: Logger;
@@ -39,7 +50,7 @@ export interface ApiDependencies {
 export function createApi(deps: ApiDependencies): ApiApp {
   const clock = deps.clock ?? (() => new Date());
   const logger = deps.logger ?? silentLogger;
-  const siteMutex = createKeyedMutex();
+  const siteLock = deps.siteLock ?? createKeyedMutex();
   const rateLimits = createRateLimiter(deps.registry, deps.config, clock);
   const siteAuth = createSiteAuth(deps.config);
   return createApp({
@@ -101,7 +112,7 @@ export function createApi(deps: ApiDependencies): ApiApp {
         storage: deps.storage,
         clock,
         logger,
-        siteMutex,
+        siteLock,
         rateLimits,
       };
       siteRoutes(api, routeDeps);

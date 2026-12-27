@@ -130,8 +130,8 @@ if (url) {
         });
       await registry.deleteSite("gone-site", { now, cooldownUntil: now });
       expect(await registry.listSiteVisibilities()).toEqual([
-        { name: "a-site", visibility: "public" },
-        { name: "b-site", visibility: "private" },
+        { id: expect.any(String), name: "a-site", visibility: "public" },
+        { id: expect.any(String), name: "b-site", visibility: "private" },
       ]);
     });
 

@@ -1,7 +1,6 @@
 /**
- * Runs async work one at a time per key, in arrival order. The API uses it to
- * serialize deploy creation, finalize and deletion of one site within the
- * server process (milestone 1 runs one server process; see docs).
+ * Runs async work one at a time per key, in arrival order. It is the
+ * `SiteLock` of a deployment with one server process, such as Docker.
  */
 export function createKeyedMutex() {
   const tails = new Map<string, Promise<unknown>>();
