@@ -6,7 +6,6 @@ import {
   createPostgresDatabase,
   createPostgresRegistry,
   type PostgresDatabase,
-  type PostgresRegistry,
 } from "../src/index.js";
 
 /**
@@ -20,7 +19,6 @@ if (!url && process.env.CI) {
   );
 }
 
-const registries: PostgresRegistry[] = [];
 const databases: PostgresDatabase[] = [];
 const schemas: string[] = [];
 
@@ -36,7 +34,7 @@ async function freshSchema(): Promise<string> {
     poolConfig: { options: `-c search_path=${schema}`, max: 4 },
   });
   await registry.migrate();
-  registries.push(registry);
+  await registry.close();
   return schema;
 }
 
@@ -55,10 +53,7 @@ async function freshDatabase(): Promise<PostgresDatabase> {
 }
 
 afterAll(async () => {
-  await Promise.all([
-    ...databases.map((d) => d.close()),
-    ...registries.map((r) => r.close()),
-  ]);
+  await Promise.all([...databases.map((d) => d.close())]);
   if (!url || schemas.length === 0) return;
   const admin = new pg.Client({ connectionString: url });
   await admin.connect();
@@ -68,7 +63,11 @@ afterAll(async () => {
 });
 
 if (url) {
-  describeDatabaseContract("db-postgres", freshDatabase);
+  describeDatabaseContract("db-postgres", async () => {
+    // One per test: give back the last one's connections.
+    await databases.pop()?.close();
+    return freshDatabase();
+  });
 
   describe("db-postgres isolation (spec/milestone-2/data.md#isolation)", () => {
     const DATA_TABLES = ["collections", "documents", "files"];

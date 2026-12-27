@@ -78,7 +78,11 @@ afterAll(async () => {
 if (url) {
   describeRegistryContract(
     "db-postgres",
-    async () => (await freshRegistry()).registry,
+    async () => {
+      // One per test: give back the last one's connections.
+      await opened.pop()?.close();
+      return (await freshRegistry()).registry;
+    },
     (registry, user) => seedUser(schemaOf.get(registry)!, user),
   );
 

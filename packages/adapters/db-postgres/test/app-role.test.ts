@@ -151,6 +151,8 @@ if (url) {
     describeRegistryContract(
       "db-postgres as dropsite_app",
       async () => {
+        // One per test: give back the last one's connections.
+        await registries.pop()?.close();
         const schema = await freshSchema();
         const registry = createPostgresRegistry(appConfig(schema, 12));
         registries.push(registry);
@@ -161,6 +163,7 @@ if (url) {
     );
 
     describeDatabaseContract("db-postgres as dropsite_app", async () => {
+      await databases.pop()?.close();
       const database = createPostgresDatabase(
         appConfig(await freshSchema(), 24),
       );
