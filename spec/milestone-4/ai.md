@@ -60,6 +60,7 @@ data: {"finishReason":"stop","usage":{"inputTokens":24,"outputTokens":15},"remai
 ```
 
 - `finishReason` is `stop` or `length`.
+- `usage` is `null` when the provider reported none before the stream ended.
 - A failure before the first `delta` is a normal JSON error. After it, the
   stream ends with `event: error` and `data: {"error": {"code", "message",
 "requestId"}}`.
