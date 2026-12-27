@@ -1,8 +1,14 @@
-import type { SiteStorage } from "@dropsite/server";
-
-/** SiteStorage adapter for Amazon S3. Not implemented yet. */
-export function createStorageS3Adapter(
-  _options: Record<string, unknown> = {},
-): SiteStorage {
-  throw new Error("@dropsite/adapter-storage-s3: not implemented yet");
-}
+export { SESSION_KEY, createStorageS3Adapter, objectPath } from "./storage.js";
+export type {
+  EdgeEntry,
+  EdgeSite,
+  StorageS3,
+  StorageS3Options,
+} from "./storage.js";
+export { servedHeaders } from "./content-types.js";
+export type {
+  EdgeStore,
+  ObjectStore,
+  PresignRequest,
+  StoredObject,
+} from "./stores.js";
