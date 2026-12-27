@@ -13,6 +13,11 @@ anonymous calls, also on public sites: each call can cost money. The access
 check of [milestone 2](../milestone-2/visibility-and-access.md#access-check)
 applies on every call.
 
+From this milestone, site tokens may also call the `ai`, `realtime` and
+`channels` operations of their site, and the
+[CORS rules](../milestone-2/site-sign-in.md#cors-on-the-api) of the data
+operations apply to them too.
+
 ## Site switch
 
 A site has `ai: false` until its owner turns it on with
