@@ -119,8 +119,9 @@ A subscription outlives the check that allowed it. Each site has a realtime
 **epoch**, part of every data topic. Removing an invite, restricting
 visibility, or withdrawing a consent:
 
-1. publishes `{"type": "resubscribe"}` on the control topic,
-2. raises the epoch.
+1. raises the epoch,
+2. publishes `{"type": "resubscribe"}` on the control topic, which does not
+   change with the epoch.
 
 From then on the server publishes only to the new topics. Each SDK asks for a
 new ticket; who lost access is refused and hears nothing more. A client that

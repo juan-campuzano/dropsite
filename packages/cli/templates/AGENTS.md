@@ -2,8 +2,8 @@
 
 This folder is a static site published with [dropsite](https://github.com/juan-campuzano/dropsite):
 `dropsite deploy` uploads it, and it is served at {{url}}. Pages can sign
-people in, save JSON documents and upload files through the dropsite SDK,
-with no backend of your own.
+people in, save JSON documents, upload files, call an AI model and update live
+through the dropsite SDK, with no backend of your own.
 
 ## Layout
 
@@ -49,6 +49,12 @@ URL and a code for a person to approve in a browser).
   // After `dropsite ai enable`; only for signed-in visitors.
   for await (const text of dropsite.ai.chat([{ role: "user", content: "Hi" }]))
     output.textContent += text;
+
+  // Live updates, also for signed-in visitors.
+  votes.subscribe({ onCreate: (doc) => show(doc) });
+  const cursors = dropsite.realtime.channel("cursors");
+  cursors.subscribe(({ data, from }) => move(from.name, data));
+  await cursors.publish({ x: 1, y: 2 });
 </script>
 ```
 
@@ -60,6 +66,7 @@ All methods return promises and reject with a `DropsiteError` (`code`,
 - [.claude/skills/dropsite-db/SKILL.md](.claude/skills/dropsite-db/SKILL.md): documents
 - [.claude/skills/dropsite-files/SKILL.md](.claude/skills/dropsite-files/SKILL.md): user files
 - [.claude/skills/dropsite-ai/SKILL.md](.claude/skills/dropsite-ai/SKILL.md): calling an AI model
+- [.claude/skills/dropsite-realtime/SKILL.md](.claude/skills/dropsite-realtime/SKILL.md): live updates and channels
 
 ## Limits (defaults; this instance may set others)
 

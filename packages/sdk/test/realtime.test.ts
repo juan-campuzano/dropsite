@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 /** The connection's reconnection and reads, over a fake socket and API. */
 import { describe, expect, test, vi } from "vitest";
 import { createDropsite } from "../src/index.js";

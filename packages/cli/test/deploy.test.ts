@@ -385,7 +385,21 @@ describe("dropsite init", () => {
       ".claude/skills/dropsite-files/SKILL.md",
       ".claude/skills/dropsite-auth/SKILL.md",
       ".claude/skills/dropsite-ai/SKILL.md",
+      ".claude/skills/dropsite-realtime/SKILL.md",
     ]);
+  });
+
+  test("M4-CLI-002 init writes the dropsite-ai and dropsite-realtime skills", async () => {
+    const dir = await folder(w, "skills", {});
+    const res = await cli(w, ["init", "skill-site"], { cwd: dir });
+    expect(res.code, res.stderr).toBe(0);
+    for (const name of ["dropsite-ai", "dropsite-realtime"]) {
+      const skill = await fs.readFile(
+        path.join(dir, ".claude/skills", name, "SKILL.md"),
+        "utf8",
+      );
+      expect(skill).toContain(`name: ${name}`);
+    }
   });
 
   test("M1-CLI-015 init never overwrites an existing index.html", async () => {

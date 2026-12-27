@@ -107,7 +107,11 @@ export function createRealtimeWsAdapter(
         ...problem("BadRequestException", "subscribe needs an id."),
       });
     const fail = (errorType: string, text: string) =>
-      send(socket, { type: "subscribe_error", id, ...problem(errorType, text) });
+      send(socket, {
+        type: "subscribe_error",
+        id,
+        ...problem(errorType, text),
+      });
     const allowed = options.verify(
       isObject(authorization) ? authorization.Authorization : undefined,
     );
@@ -162,6 +166,7 @@ export function createRealtimeWsAdapter(
       default:
         return send(socket, {
           type: "error",
+          ...(typeof message.id === "string" ? { id: message.id } : {}),
           ...problem(
             "UnsupportedOperation",
             "Only subscribing is possible here; publish through the API.",
@@ -204,8 +209,7 @@ export function createRealtimeWsAdapter(
     const protocols = (request.headers["sec-websocket-protocol"] ?? "")
       .split(",")
       .map((p) => p.trim());
-    if (!protocols.includes(PROTOCOL))
-      return refuse(socket, "400 Bad Request");
+    if (!protocols.includes(PROTOCOL)) return refuse(socket, "400 Bad Request");
     if (!options.verify(connectionTicket(protocols)))
       return refuse(socket, "401 Unauthorized");
     wss.handleUpgrade(request, socket, head, (ws) =>
