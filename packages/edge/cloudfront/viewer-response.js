@@ -16,7 +16,8 @@ async function handler(event) {
   let isPublic = false;
   try {
     const name = host.slice(0, -(APPS_DOMAIN.length + 1));
-    isPublic = (await kvs.get(name, { format: "json" })).pub === true;
+    const site = await kvs.get(name, { format: "json" });
+    isPublic = site.pub === true;
   } catch (error) {
     // Unknown: treat it as private.
   }

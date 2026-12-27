@@ -1,7 +1,8 @@
 // CloudFront Function (runtime 2.0) on every behavior of the sites
 // distribution: spec/milestone-3/edge.md. The deploy replaces
 // __APPS_DOMAIN__. Keep it under 10 KB (M3-EDGE-006); the runtime has no
-// for...of, optional chaining or async closures.
+// for...of, optional chaining or async closures, and `await` only as the
+// whole right side of a statement.
 import cf from "cloudfront";
 const crypto = require("crypto");
 
@@ -125,6 +126,15 @@ async function handler(event) {
   }
   headers["x-dropsite-host"] = header(headers.host.value);
   headers["x-dropsite-client-ip"] = header(event.viewer.ip);
+  let path;
+  try {
+    path = decodeURIComponent(request.uri);
+  } catch (error) {
+    return notFound();
+  }
+  // Also for `/_ds/`: CloudFront picks the behavior from the normalized path
+  // and sends the origin the path as it came.
+  if (!isSafe(path)) return notFound();
   if (request.uri.startsWith("/_ds/")) return request;
 
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -133,18 +143,13 @@ async function handler(event) {
       "cache-control": header("no-cache"),
     });
   }
-  let path;
-  try {
-    path = decodeURIComponent(request.uri);
-  } catch (error) {
-    return notFound();
-  }
-  if (!isSafe(path) || path.startsWith("/_ds/")) return notFound();
+  if (path.startsWith("/_ds/")) return notFound();
 
   if (!site.pub) {
     let key = null;
     try {
-      key = Buffer.from(await kvs.get(":session"), "base64url");
+      const secret = await kvs.get(":session");
+      key = Buffer.from(secret, "base64url");
     } catch (error) {
       // Without the key nobody has a session.
     }

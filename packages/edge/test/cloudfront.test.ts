@@ -214,6 +214,23 @@ describe("the viewer request function", () => {
     expect(api.headers["x-dropsite-client-ip"]?.value).toBe("203.0.113.7");
   });
 
+  test("await is only the whole right side of a statement, as the runtime parses", () => {
+    for (const name of ["viewer-request.js", "viewer-response.js"]) {
+      const source = readFileSync(file(`cloudfront/${name}`), "utf8");
+      for (const line of source.split("\n"))
+        if (/^(?!\s*\/\/).*\bawait\b/.test(line))
+          expect(line, name).toMatch(/^\s*(const |let )?\w+ = await /);
+    }
+  });
+
+  test("an unsafe platform path does not reach an origin", async () => {
+    for (const uri of [
+      "/_ds/../sites/closed/dep_1/index.html",
+      "/_ds/%2e%2e/x",
+    ])
+      expect((await get("open", uri)).statusCode, uri).toBe(404);
+  });
+
   test("M3-EDGE-006 the viewer request function is under 10 KB", () => {
     expect(
       readFileSync(file("cloudfront/viewer-request.js")).length,
